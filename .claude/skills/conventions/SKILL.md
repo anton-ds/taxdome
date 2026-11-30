@@ -39,6 +39,13 @@ _Names of the rule packs added to this project._
 
 _Each dependency with one line on why it is there. Written by the worker._
 
+- Go 1.26 (`go.mod`; build image `golang:1.26-alpine`, runtime `alpine:3.22`).
+  The newest toolchain installed on the dev machine and available as an image.
+- `github.com/jackc/pgx/v5` (`pgxpool`): the standard PostgreSQL driver for Go
+  with a built-in pool; it exposes SQLSTATE codes for PG-8 and the tests.
+- Everything else is the standard library (`net/http` router, `log/slog`,
+  `encoding/json`, `embed`).
+
 ## Commands
 
 _How to run the fast checks, the full tests, and the project itself. Written
@@ -46,10 +53,24 @@ by the worker as soon as they exist._
 
 | Purpose | Command |
 |---|---|
+| Fast checks (gofmt, vet, tests without services) | `make check` |
+| All tests, incl. PostgreSQL | `make test` (needs Docker; starts a throwaway `postgres:16.12-alpine3.22` on a free local port, passes `TEST_DATABASE_URL`, runs `go test -tags integration ./...`, removes the container) |
+| Run the system | `docker compose up --build` (or `make run`) |
+| Wait until ready | `docker compose up --build -d --wait` |
+| Stop and drop data | `docker compose down -v` (or `make clean`) |
+| Format | `make fmt` |
 
 ## Layout
 
 _Directories and what each is responsible for. Written by the worker._
+
+- `cmd/app/`: `main`, wiring only.
+- `internal/config/`: environment configuration.
+- `internal/db/`: pool, embedded idempotent `schema.sql` (schema and seed),
+  `Migrate`; integration tests behind the `integration` build tag.
+- `internal/httpapi/`: router and handlers.
+- `Dockerfile`, `docker-compose.yml`, `.env.example`: the containerised system.
+- Details: `docs/architecture.md`.
 
 ## Rules
 

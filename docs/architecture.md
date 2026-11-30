@@ -1,0 +1,44 @@
+# Architecture
+
+One Go binary (`cmd/app`) in front of PostgreSQL. The service keeps no state
+between requests, so any number of instances can run against one database.
+
+## Modules
+
+- `cmd/app`: reads the configuration, opens the pool, applies the schema,
+  starts the HTTP server, shuts it down on SIGINT/SIGTERM. Wiring only.
+- `internal/config`: reads `APP_ADDR` (default `:8080`) and `DB_HOST`,
+  `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` once. The user, password and
+  database name are required.
+- `internal/db`: builds the connection URL, opens a `pgxpool` pool and applies
+  `schema.sql` (embedded).
+- `internal/httpapi`: the router and handlers. `/health` pings the database
+  through a small `Pinger` interface (so the handler is testable without
+  PostgreSQL). Unknown paths and wrong methods are answered by the same JSON
+  error writer, so every response is `application/json` and errors are
+  `{"error":"..."}`. Driver errors are logged, never sent to the client.
+
+## Schema and seed
+
+`internal/db/schema.sql` is idempotent (`CREATE TABLE IF NOT EXISTS`, seed with
+`ON CONFLICT DO NOTHING`). Each instance runs it at startup inside one
+transaction that first takes a transaction-level advisory lock, so instances
+starting together apply it one after another and a restart never duplicates
+firms or resets balances. The database container is plain PostgreSQL; the
+schema belongs to the application.
+
+The constraints (`NOT NULL`, `CHECK`, `UNIQUE`, foreign keys) are the safety
+net for later payment logic; `internal/db/db_integration_test.go` checks them
+against a real PostgreSQL.
+
+## Containers
+
+`docker-compose.yml` has `db` (`postgres:16.12-alpine3.22`, healthcheck
+`pg_isready`) and `app` (built from `Dockerfile`, healthcheck on `/health`,
+starts after `db` is healthy, published on host port 8080).
+
+## Tests
+
+Pure tests run with plain `go test`. Tests that need PostgreSQL carry the
+`integration` build tag and read `TEST_DATABASE_URL`; each test creates its own
+empty database on that server. `make test` provides the server.
