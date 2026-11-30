@@ -1,0 +1,38 @@
+# Credentials come from the environment or an optional .env file (see
+# .env.example); the defaults below are for local development only.
+services:
+  db:
+    image: postgres:16.12-alpine3.22
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-taxdome}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taxdome_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-taxdome}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER:-taxdome}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-taxdome_dev_password}
+      DB_NAME: ${POSTGRES_DB:-taxdome}
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
