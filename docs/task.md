@@ -5,24 +5,111 @@ keeps it current. Decisions are marked `(user)` or `(lead)`.
 
 ## What we are building
 
-_Not written yet. The lead fills this in from the user's first message._
+A solution to the TaxDome technical challenge "Firm Payments"
+(`docs/input/TA_Firm_Payments.pdf`): a web service that accepts bulk payment
+requests from a single firm.
+
+Firms on the platform each hold a balance and settle debts with each other
+through it. One request lets a firm pay many firms at once. The service checks
+that the paying firm can cover the total of all payments in the request:
+
+- If it cannot, the entire request is denied with `422` and nothing changes.
+- Otherwise the service stores the payments, debits the payer, credits each
+  payee and answers `201`.
+
+Request body (JSON):
+
+```json
+{
+  "payer_firm_uuid": "3f1c9a2e-7b4d-4c1e-9a55-2d8e6f0b7c41",
+  "payments": [
+    {
+      "amount": "1200.75",
+      "payee_firm_uuid": "8b2e4c71-0d3a-4f6e-b1c9-5a7d2e9f4c10",
+      "description": "Bookkeeping cleanup, 3 clients"
+    }
+  ]
+}
+```
+
+- `amount`: US dollars as a string, at most 2 optional decimal places, always
+  positive (`"300"`, `"5800.5"`, `"1200.75"`).
+- The same payee may appear in several payments of one request.
+
+Database given by the challenge, two tables:
+
+- `firms`: `id` INTEGER, `name` TEXT, `balance_cents` INTEGER (US cents),
+  `uuid` TEXT (public identifier used in requests).
+- `payments`: `id` INTEGER, `payer_firm_id` INTEGER, `payee_firm_id` INTEGER,
+  `amount_cents` INTEGER, `description` TEXT.
+
+Seed data and the sample request from the challenge:
+
+| id | name | balance_cents | uuid |
+|---|---|---|---|
+| 1 | Pinecrest CPA Group | 5000000 | `3f1c9a2e-7b4d-4c1e-9a55-2d8e6f0b7c41` |
+| 2 | Lopez Bookkeeping | 50000 | `8b2e4c71-0d3a-4f6e-b1c9-5a7d2e9f4c10` |
+| 3 | Nair Tax Services | 200000 | `e5f18b3c-2a9d-4c07-8e6b-1d4a7f9c3b25` |
+
+Pinecrest pays Nair `6250` and `5800.5`, and Lopez `1200.75` (total
+$13,251.25). Expected: `201`; afterwards Pinecrest has $36,748.75, Lopez
+$1,700.75, Nair $14,050.50.
 
 ## Constraints
 
-_Stack, environment, limits, deadlines, anything given as fixed._
+- The server runs as multiple load-balanced instances; correctness must hold
+  under concurrent requests on different instances.
+- Relational database; language is one of Ruby, Python, Go (challenge).
+- Stack: Go, PostgreSQL, image `postgres:16.12-alpine3.22`. (user)
+- The application runs in Docker too; everything starts with one
+  `docker compose up --build`. (user)
+- Prefer commonly used libraries (challenge).
+- Nothing is pushed until the user says so. (user)
 
 ## Deliverables
 
-_What must exist at the end._
+1. Source code in a repository that a reviewer can clone, run and send the
+   sample request to. How the service is verified and how much testing it gets
+   is part of the design.
+2. How we worked: the commit history, plus the unedited AI conversation logs,
+   with the tools named and where each fit into the workflow.
+3. `README.md`, written like a pull request description for teammates: the
+   solution and approach, issues run into, assumptions, possible improvements,
+   how to run and verify. It ends with answers to two questions: time spent
+   (<3h / 3h to 6h / more than 6h) and how proud we are of the work (very /
+   fairly / good enough / somewhat disappointed).
 
 ## Decisions
 
-_One line per decision, newest last, marked `(user)` or `(lead)`. Decisions
-only, no implementation detail._
+- A malformed request is rejected with `400`. (user)
+- A well-formed request refused on its meaning is rejected with `422`:
+  insufficient funds, unknown firm, payment to oneself. (user)
+- Idempotency and authorization are not built; the README lists them as
+  possible improvements, along with others. (user)
+- Money columns (`balance_cents`, `amount_cents`) are `BIGINT`, not the
+  challenge's `INTEGER`: 32 bits cap a balance near $21.4M. The README states
+  this as an assumption. (user)
+- The user gives tasks one at a time; the team keeps no roadmap. (user)
+- Libraries are chosen by the team (the worker records them under Libraries in
+  `conventions`). (user)
+- The service listens on port `8080`, published to the host as `8080`. Compose
+  services are named `app` and `db`. (lead)
+- Errors have the shape `{"error":"<message>"}`; all responses are
+  `application/json`. (lead)
+- `GET /health` checks the database: `200 {"status":"ok"}`, or `503` in the
+  error shape when the database is unreachable. (lead)
+- `firms.uuid` is a native `UUID` column with a unique constraint, not `TEXT`:
+  the database rejects malformed identifiers. (lead)
+- `payments` gets a `created_at` column beyond the challenge's schema, as M-7
+  requires the time of every movement. (lead)
+- Makefile entry points: `make check` (formatting, vet, tests without external
+  services) and `make test` (all tests, including those needing PostgreSQL).
+  (lead)
 
 ## Out of scope
 
-_What we deliberately do not build, and why._
+- Idempotency of requests: named as an improvement in the README. (user)
+- Authorization / authentication: named as an improvement in the README. (user)
 
 ## Status
 
