@@ -15,7 +15,7 @@ test: ## All tests; needs Docker, starts a throwaway PostgreSQL on a free local 
 	@set -e; \
 	cid=$$(docker run -d -e POSTGRES_PASSWORD=test -p 127.0.0.1::5432 $(TEST_DB_IMAGE)); \
 	trap 'docker stop $$cid >/dev/null; docker rm $$cid >/dev/null' EXIT; \
-	until docker exec $$cid pg_isready -U postgres >/dev/null 2>&1; do sleep 0.5; done; \
+	until docker exec $$cid pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 0.5; done; \
 	port=$$(docker port $$cid 5432/tcp | head -n1 | sed 's/.*://'); \
 	TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:$$port/postgres" go test -count=1 -tags integration ./...
 

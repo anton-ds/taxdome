@@ -10,13 +10,16 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      # TCP, not the unix socket: the image's temporary init server listens on
+      # the socket only, so this passes only for the real server.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 2s
       timeout: 3s
       retries: 30
 
   app:
     build: .
+    restart: on-failure
     depends_on:
       db:
         condition: service_healthy

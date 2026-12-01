@@ -16,7 +16,9 @@ between requests, so any number of instances can run against one database.
   through a small `Pinger` interface (so the handler is testable without
   PostgreSQL). Unknown paths and wrong methods are answered by the same JSON
   error writer, so every response is `application/json` and errors are
-  `{"error":"..."}`. Driver errors are logged, never sent to the client.
+  `{"error":"..."}`. Driver errors are logged, never sent to the client. The
+  writer marshals before writing the header; a value that cannot be encoded
+  becomes a logged generic 500.
 
 ## Schema and seed
 
@@ -34,8 +36,10 @@ against a real PostgreSQL.
 ## Containers
 
 `docker-compose.yml` has `db` (`postgres:16.12-alpine3.22`, healthcheck
-`pg_isready`) and `app` (built from `Dockerfile`, healthcheck on `/health`,
-starts after `db` is healthy, published on host port 8080).
+`pg_isready` over TCP, because the image's temporary init server listens on
+the unix socket only) and `app` (built from `Dockerfile`, healthcheck on
+`/health`, starts after `db` is healthy, restarts on failure, published on
+host port 8080).
 
 ## Tests
 
