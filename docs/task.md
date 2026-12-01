@@ -125,3 +125,7 @@ $1,700.75, Nair $14,050.50.
 _One line per finished task: number, title, track._
 
 - 001: Project skeleton (compose, schema, seed, `GET /health`, Makefile), `full`.
+- 002: Schema corrections (`firms.uuid` TEXT, `payments.id` BIGINT,
+  `description` at most 500 characters), `full`. The `uuid` format check and
+  the 500-character limit in code are still to be built with the payment
+  endpoint.
