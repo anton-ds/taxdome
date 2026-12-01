@@ -6,7 +6,11 @@ between requests, so any number of instances can run against one database.
 ## Modules
 
 - `cmd/app`: reads the configuration, opens the pool, applies the schema,
-  starts the HTTP server, shuts it down on SIGINT/SIGTERM. Wiring only.
+  starts the HTTP server, shuts it down on SIGINT/SIGTERM. Wiring only. The
+  graceful shutdown limit is `writeTimeout` (20 s), because a request in flight
+  may legitimately run that long; the `app` service in `docker-compose.yml` has
+  `stop_grace_period: 25s`, so Docker does not kill the process before the
+  limit.
 - `internal/config`: reads `APP_ADDR` (default `:8080`) and `DB_HOST`,
   `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` once. The user, password and
   database name are required.
@@ -21,6 +25,10 @@ between requests, so any number of instances can run against one database.
   which would otherwise answer with its own HTML redirect. Driver errors are logged, never sent to the client. The
   writer marshals before writing the header; a value that cannot be encoded
   becomes a logged generic 500.
+- `internal/ledger`: the read queries behind `GET /firms` (all firms by `id`)
+  and `GET /payments` (`ORDER BY id DESC LIMIT 50`). One statement each, no
+  transaction, parameters only; an empty result is an empty slice, so it
+  encodes as `[]`. `httpapi` reaches it through its `Lister` interface.
 - `internal/bulkpay`: the use case behind `POST /bulk_payments`; see "A bulk
   payment request" below.
 - `internal/payreq`: pure logic, no HTTP and no database. `Parse(body)` turns
@@ -135,6 +143,28 @@ not have. `503` (`request timed out`) still means nothing was written.
 Errors are `{"error":"<message>"}`; every response is `application/json`. No
 message reveals a balance.
 
+## The page and the read endpoints
+
+`GET /firms` and `GET /payments` answer `200` with `{"firms":[...]}` and
+`{"payments":[...]}` (`created_at` is RFC 3339 in UTC); other methods but `GET`
+and `HEAD` get the JSON `405`, a read failure is a logged, generic `500`.
+
+`GET /` (the exact path, `"/{$}"` in the mux) serves `internal/httpapi/index.html`,
+embedded in the binary: one document with one inline `<style>`, one inline
+`<script>`, no external resource. It is the one response that is not JSON
+(P-2). Its headers are `X-Content-Type-Options: nosniff` and a
+`Content-Security-Policy` with `default-src 'none'`, `connect-src 'self'`,
+`base-uri 'none'`, `form-action 'none'`, `frame-ancestors 'none'`, and
+`script-src` and `style-src` each set to the SHA-256 of the exact content of
+the document's one `<script>` and one `<style>` element. `New` computes the
+hashes from the embedded file when the router is built (and panics if the file
+does not hold exactly one of each), so editing the page cannot leave a stale
+hash. `'unsafe-inline'` is not used; the script therefore registers its click
+handler with `addEventListener` and sets no `style` attributes or inline event
+handlers. The script puts every server value into the page with `textContent`
+and uses none of the HTML-parsing APIs (H-9). Money is shown from cents with
+`BigInt` integer arithmetic.
+
 ## Schema and seed
 
 `internal/db/schema.sql` is idempotent (`CREATE TABLE IF NOT EXISTS`, seed with
@@ -161,7 +191,7 @@ against a real PostgreSQL.
 `pg_isready` over TCP, because the image's temporary init server listens on
 the unix socket only) and `app` (built from `Dockerfile`, healthcheck on
 `/health`, starts after `db` is healthy, restarts on failure, published on
-host port 8080).
+host port 8080, `stop_grace_period: 25s`).
 
 ## Tests
 

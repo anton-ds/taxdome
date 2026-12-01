@@ -76,7 +76,11 @@ _Directories and what each is responsible for. Written by the worker._
 - `internal/config/`: environment configuration.
 - `internal/db/`: pool, embedded idempotent `schema.sql` (schema and seed),
   `Migrate`; integration tests behind the `integration` build tag.
-- `internal/httpapi/`: router and handlers (`/health`, `POST /bulk_payments`).
+- `internal/httpapi/`: router and handlers (`/health`, `POST /bulk_payments`,
+  `GET /firms`, `GET /payments`) and the embedded page `index.html` served on
+  `GET /`.
+- `internal/ledger/`: read queries for `GET /firms` and `GET /payments`;
+  integration tests behind the `integration` build tag.
 - `internal/bulkpay/`: the use case that executes a validated request in one
   PostgreSQL transaction (locking, checks, batch insert, balance update,
   retry, execution deadline, detached commit); integration tests behind the `integration` build tag.

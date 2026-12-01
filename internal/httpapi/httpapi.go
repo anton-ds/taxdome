@@ -41,12 +41,21 @@ type errorBody struct {
 // client.
 type responder struct{ log *slog.Logger }
 
-// New builds the router. Unknown paths and wrong methods get JSON errors too.
+// New builds the router: the page on "/", the two read endpoints, health and
+// bulk payments. Unknown paths and wrong methods get JSON errors too.
 // A path that is not in clean form is answered with a JSON 404 before the mux
 // sees it, because the mux would reply with its own HTML redirect.
-func New(db Pinger, pay Payer, log *slog.Logger) http.Handler {
+func New(db Pinger, pay Payer, lister Lister, log *slog.Logger) http.Handler {
 	rs := responder{log: log}
+	csp, err := pageCSP(string(indexHTML))
+	if err != nil {
+		// The page is embedded at build time; a bad one is a programming error.
+		panic(err)
+	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/{$}", rs.page(csp))
+	mux.HandleFunc("/firms", rs.firms(lister))
+	mux.HandleFunc("/payments", rs.payments(lister))
 	mux.HandleFunc("/health", rs.health(db))
 	mux.HandleFunc("/bulk_payments", rs.bulkPayments(pay))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

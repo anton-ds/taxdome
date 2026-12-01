@@ -39,7 +39,7 @@ func reqBody(payer, payee string) string {
 func post(t *testing.T, p Payer, body string) (*httptest.ResponseRecorder, string) {
 	t.Helper()
 	var logs strings.Builder
-	h := New(fakeDB{}, p, slog.New(slog.NewTextHandler(&logs, nil)))
+	h := New(fakeDB{}, p, &fakeLister{}, slog.New(slog.NewTextHandler(&logs, nil)))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("POST", "/bulk_payments", strings.NewReader(body)))
 	return rec, logs.String()
@@ -113,7 +113,7 @@ func TestBulkPaymentsBodyLimitBoundary(t *testing.T) {
 }
 
 func TestBulkPaymentsWrongMethod(t *testing.T) {
-	h := New(fakeDB{}, &fakePayer{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := New(fakeDB{}, &fakePayer{}, &fakeLister{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	for _, m := range []string{"GET", "PUT", "DELETE"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(m, "/bulk_payments", nil))

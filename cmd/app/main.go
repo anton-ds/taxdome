@@ -16,6 +16,7 @@ import (
 	"taxdome/internal/config"
 	"taxdome/internal/db"
 	"taxdome/internal/httpapi"
+	"taxdome/internal/ledger"
 )
 
 const (
@@ -59,7 +60,7 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(pool, bulkpay.New(pool, executionDeadline), log),
+		Handler:           httpapi.New(pool, bulkpay.New(pool, executionDeadline), ledger.New(pool), log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -75,7 +76,10 @@ func run(log *slog.Logger) error {
 	case <-ctx.Done():
 	}
 	log.Info("shutting down")
-	shutCtx, shutCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// A request in flight may legitimately run as long as the server's write
+	// timeout, so shutdown waits that long; docker-compose.yml gives the
+	// container a longer stop_grace_period so it is not killed first.
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), writeTimeout)
 	defer shutCancel()
 	if err := srv.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("http: shutdown: %w", err)

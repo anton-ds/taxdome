@@ -20,6 +20,8 @@ services:
   app:
     build: .
     restart: on-failure
+    # Longer than the app's graceful shutdown limit (writeTimeout, 20 s).
+    stop_grace_period: 25s
     depends_on:
       db:
         condition: service_healthy

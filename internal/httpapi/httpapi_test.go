@@ -34,7 +34,7 @@ func TestRoutes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := New(fakeDB{err: tt.dbErr}, &fakePayer{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			h := New(fakeDB{err: tt.dbErr}, &fakePayer{}, &fakeLister{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
 			if rec.Code != tt.wantStatus {

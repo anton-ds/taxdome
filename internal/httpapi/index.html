@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firm Payments</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; color: #1b1f24; background: #f6f7f9; }
+h1 { margin: 0 0 16px; font-size: 24px; }
+h2 { margin: 0 0 12px; font-size: 18px; }
+.top { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.panel { background: #fff; border: 1px solid #d5d9de; border-radius: 6px; padding: 16px; min-width: 0; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e3e6ea; vertical-align: top; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td.mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; }
+textarea { box-sizing: border-box; width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+button { margin-top: 8px; padding: 6px 16px; font-size: 14px; }
+pre { margin: 8px 0 0; padding: 8px; background: #f0f2f4; white-space: pre-wrap; word-break: break-word; min-height: 1.5em; }
+@media (max-width: 800px) { .top { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>Firm Payments</h1>
+<div class="top">
+<section class="panel">
+<h2>Firms</h2>
+<div id="firms" class="scroll"></div>
+</section>
+<section class="panel">
+<h2>Bulk payment</h2>
+<textarea id="body" rows="16" spellcheck="false">{
+  "payer_firm_uuid": "3f1c9a2e-7b4d-4c1e-9a55-2d8e6f0b7c41",
+  "payments": [
+    {
+      "amount": "6250",
+      "payee_firm_uuid": "e5f18b3c-2a9d-4c07-8e6b-1d4a7f9c3b25",
+      "description": "Quarterly tax filing"
+    },
+    {
+      "amount": "5800.5",
+      "payee_firm_uuid": "e5f18b3c-2a9d-4c07-8e6b-1d4a7f9c3b25",
+      "description": "Advisory retainer"
+    },
+    {
+      "amount": "1200.75",
+      "payee_firm_uuid": "8b2e4c71-0d3a-4f6e-b1c9-5a7d2e9f4c10",
+      "description": "Bookkeeping cleanup, 3 clients"
+    }
+  ]
+}</textarea>
+<button id="send" type="button">Send</button>
+<pre id="result"></pre>
+</section>
+</div>
+<section class="panel">
+<h2>Recent payments</h2>
+<div id="payments" class="scroll"></div>
+</section>
+<script>
+"use strict";
+(function () {
+  var firmsBox = document.getElementById("firms");
+  var paymentsBox = document.getElementById("payments");
+  var bodyBox = document.getElementById("body");
+  var sendBtn = document.getElementById("send");
+  var resultBox = document.getElementById("result");
+
+  // Integer arithmetic only: no division that yields fractions of a cent.
+  function dollars(cents) {
+    var n = BigInt(cents);
+    var neg = n < 0n;
+    if (neg) { n = -n; }
+    var whole = (n / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    var frac = (n % 100n).toString();
+    if (frac.length < 2) { frac = "0" + frac; }
+    return (neg ? "-$" : "$") + whole + "." + frac;
+  }
+
+  function cell(tag, text, cls) {
+    var c = document.createElement(tag);
+    c.textContent = String(text);
+    if (cls) { c.className = cls; }
+    return c;
+  }
+
+  // columns: [{title, cls}], rows: arrays of [text, cls] pairs.
+  function table(columns, rows) {
+    var t = document.createElement("table");
+    var head = document.createElement("tr");
+    columns.forEach(function (col) { head.appendChild(cell("th", col.title, col.cls)); });
+    var thead = document.createElement("thead");
+    thead.appendChild(head);
+    t.appendChild(thead);
+    var tbody = document.createElement("tbody");
+    rows.forEach(function (row) {
+      var tr = document.createElement("tr");
+      row.forEach(function (v, i) { tr.appendChild(cell("td", v, columns[i].cls)); });
+      tbody.appendChild(tr);
+    });
+    t.appendChild(tbody);
+    return t;
+  }
+
+  function show(box, node) {
+    box.textContent = "";
+    box.appendChild(node);
+  }
+
+  function message(text) {
+    var p = document.createElement("p");
+    p.textContent = text;
+    return p;
+  }
+
+  function getJSON(url) {
+    return fetch(url).then(function (res) {
+      if (!res.ok) { throw new Error("status " + res.status); }
+      return res.json();
+    });
+  }
+
+  function renderFirms(data) {
+    show(firmsBox, table(
+      [{ title: "ID", cls: "num" }, { title: "Name" }, { title: "UUID", cls: "mono" }, { title: "Balance", cls: "num" }],
+      data.firms.map(function (f) { return [f.id, f.name, f.uuid, dollars(f.balance_cents)]; })
+    ));
+  }
+
+  function renderPayments(data, names) {
+    if (data.payments.length === 0) {
+      show(paymentsBox, message("No payments yet"));
+      return;
+    }
+    function who(id) { return Object.prototype.hasOwnProperty.call(names, id) ? names[id] : id; }
+    show(paymentsBox, table(
+      [{ title: "ID", cls: "num" }, { title: "Time" }, { title: "Payer" }, { title: "Payee" }, { title: "Amount", cls: "num" }, { title: "Description" }],
+      data.payments.map(function (p) {
+        var time = String(p.created_at).replace("T", " ").replace(/\.\d+/, "").replace("Z", " UTC");
+        return [p.id, time, who(p.payer_firm_id), who(p.payee_firm_id), dollars(p.amount_cents), p.description];
+      })
+    ));
+  }
+
+  function load() {
+    var firms = getJSON("/firms");
+    var payments = getJSON("/payments");
+    var names = {};
+    firms.then(function (data) {
+      data.firms.forEach(function (f) { names[f.id] = f.name; });
+      renderFirms(data);
+    }, function () { show(firmsBox, message("Could not load")); });
+    // Payments wait for the firms request so names can be resolved; if firms
+    // failed the ids are shown instead.
+    var firmsDone = firms.then(function () {}, function () {});
+    Promise.all([payments, firmsDone]).then(function (r) {
+      renderPayments(r[0], names);
+    }, function () { show(paymentsBox, message("Could not load")); });
+  }
+
+  sendBtn.addEventListener("click", function () {
+    sendBtn.disabled = true;
+    fetch("/bulk_payments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: bodyBox.value
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        resultBox.textContent = "HTTP " + res.status + "\n" + text;
+      });
+    }).catch(function () {
+      resultBox.textContent = "Request failed";
+    }).then(function () {
+      sendBtn.disabled = false;
+      load();
+    });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

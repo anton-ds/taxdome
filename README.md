@@ -2,7 +2,8 @@
 
 A web service for the TaxDome "Firm Payments" challenge: bulk payments from one
 firm to many firms. It starts, connects to PostgreSQL, creates the schema with
-the seed firms, and answers `GET /health` and `POST /bulk_payments`.
+the seed firms, and answers `GET /health`, `POST /bulk_payments`, `GET /firms`
+and `GET /payments`; it also serves a one-page UI.
 
 ## Run
 
@@ -24,6 +25,22 @@ curl -i http://localhost:8080/health
 Stop and delete the data: `docker compose down -v`. A volume created by an
 older schema is not migrated: drop it with `docker compose down -v` before
 starting.
+
+## The page
+
+Open `http://localhost:8080/`. It shows the firms and their balances, a form
+with the sample bulk payment request (edit it and press `Send`; the HTTP status
+and raw response are shown under the button) and the 50 most recent payments.
+Both tables reload after every send.
+
+## Read endpoints
+
+- `GET /firms`: `{"firms":[{"id":1,"name":"...","uuid":"...","balance_cents":5000000}]}`,
+  all firms ordered by `id`.
+- `GET /payments`: `{"payments":[{"id":9,"payer_firm_id":1,"payee_firm_id":2,"amount_cents":120075,"description":"...","created_at":"2026-12-01T00:15:30Z"}]}`,
+  the last 50 payments, newest first; `{"payments":[]}` when there are none.
+
+Both take no parameters; a method other than `GET` or `HEAD` is `405`.
 
 ## Send a bulk payment
 
