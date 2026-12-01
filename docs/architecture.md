@@ -58,7 +58,8 @@ between requests, so any number of instances can run against one database.
 
 `POST /bulk_payments` travels through three layers:
 
-1. `httpapi` (thin handler): checks the method, reads at most 4194304 bytes
+1. `httpapi` (thin handler): checks the method and the `Origin` header (see
+   "Cross-origin requests"), reads at most 4194304 bytes
    (`http.MaxBytesReader`), calls `payreq.Parse`, then `Payer.Execute`, and
    writes the result. The `Payer` interface is declared there so handler tests
    need no database.
@@ -130,6 +131,7 @@ Status codes (one mapping function in `httpapi`):
 |---|---|---|
 | 201 | all payments stored | `{"status":"created"}` |
 | 400 | malformed body or field (`payreq.ErrMalformed`) | the message from `payreq` |
+| 403 | `Origin` header present and not equal to `Host` | `cross-origin request refused` |
 | 405 | method other than `POST` | `method not allowed` (with `Allow: POST`) |
 | 413 | body larger than 4194304 bytes | `request body too large` |
 | 422 | payment to oneself (`payreq.ErrUnprocessable`) | `a firm cannot pay itself` |
@@ -143,6 +145,22 @@ A `500` that follows a failed or timed-out commit means the
 **outcome unknown**: the payment may or may not have been applied, and a client that
 retries may pay twice. The cure is an idempotency key, which this service does
 not have. `503` (`request timed out`) still means nothing was written.
+
+### Cross-origin requests
+
+Before the body is read, `POST /bulk_payments` compares the `Origin` header
+with the request's `Host`. No `Origin` (curl) goes on. One `Origin` of the form
+`scheme://host[:port]` whose host and port equal `Host`, case-insensitively
+and ignoring the scheme, goes on; no default port is added to either side.
+`Origin: null`, an empty value, several headers and anything unparsable get
+`403`, with nothing read and nothing written; the refusal is logged at Warn.
+There is no `Content-Type` requirement, no CORS handling and no allow-list.
+
+This stops a web page on another origin from posting through a visitor's
+browser, because browsers always send `Origin` on a cross-origin `POST`. It
+does not stop DNS rebinding (the attacker's name arrives as `Host` and
+`Origin` alike) or a non-browser client, which can send any header or none;
+that needs authentication, which the service does not have.
 
 Errors are `{"error":"<message>"}`; every `POST /bulk_payments` response is
 `application/json`. No

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"strings"
 	"time"
 
 	"taxdome/internal/bulkpay"
@@ -95,6 +96,12 @@ func (rs responder) bulkPayments(pay Payer) http.HandlerFunc {
 			rs.writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
+		if !sameOrigin(r) {
+			rs.log.Warn("bulk_payments: cross-origin request refused",
+				"origin", r.Header.Values("Origin"), "host", r.Host)
+			rs.writeError(w, http.StatusForbidden, "cross-origin request refused")
+			return
+		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
 		if err != nil {
 			var tooBig *http.MaxBytesError
@@ -117,6 +124,44 @@ func (rs responder) bulkPayments(pay Payer) http.HandlerFunc {
 		}
 		rs.writeJSON(w, http.StatusCreated, map[string]string{"status": "created"})
 	}
+}
+
+// sameOrigin reports whether the request may go on: it has no Origin header,
+// or exactly one whose host and port equal the Host header (case-insensitive,
+// scheme ignored, no default ports added). Origin: null, an empty value,
+// several headers and anything that is not scheme://host[:port] are refused.
+// It stops a page on another origin from posting through a visitor's browser;
+// it is not authentication.
+func sameOrigin(r *http.Request) bool {
+	origins := r.Header.Values("Origin")
+	if len(origins) == 0 {
+		return true
+	}
+	if len(origins) > 1 {
+		return false
+	}
+	scheme, authority, ok := strings.Cut(origins[0], "://")
+	if !ok || !validScheme(scheme) || authority == "" ||
+		strings.ContainsAny(authority, "/?#@\\ \t") {
+		return false
+	}
+	return strings.EqualFold(authority, r.Host)
+}
+
+// validScheme follows RFC 3986: a letter, then letters, digits, "+", "-", ".".
+func validScheme(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i, c := range s {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
+		case i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // mapError is the one place where domain errors become status codes and

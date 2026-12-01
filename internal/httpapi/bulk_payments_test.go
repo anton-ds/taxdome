@@ -124,3 +124,58 @@ func TestBulkPaymentsWrongMethod(t *testing.T) {
 		}
 	}
 }
+
+func TestBulkPaymentsOrigin(t *testing.T) {
+	const refused = `{"error":"cross-origin request refused"}`
+	tests := []struct {
+		name       string
+		origins    []string // nil: no Origin header
+		wantStatus int
+	}{
+		{"no origin", nil, 201},
+		{"same host and port", []string{"http://example.test:8080"}, 201},
+		{"same host other case", []string{"http://EXAMPLE.test:8080"}, 201},
+		{"other scheme same host", []string{"https://example.test:8080"}, 201},
+		{"other host", []string{"http://evil.example"}, 403},
+		{"other port", []string{"http://example.test:9999"}, 403},
+		{"missing port", []string{"http://example.test"}, 403},
+		{"null", []string{"null"}, 403},
+		{"empty", []string{""}, 403},
+		{"no host", []string{"http://"}, 403},
+		{"no scheme", []string{"example.test:8080/x"}, 403},
+		{"path after host", []string{"http://example.test:8080/x"}, 403},
+		{"userinfo", []string{"http://evil.example@example.test:8080"}, 403},
+		{"two headers", []string{"http://example.test:8080", "http://example.test:8080"}, 403},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs strings.Builder
+			p := &fakePayer{}
+			h := New(fakeDB{}, p, &fakeLister{}, slog.New(slog.NewTextHandler(&logs, nil)))
+			req := httptest.NewRequest("POST", "http://example.test:8080/bulk_payments", strings.NewReader(reqBody(payerUUID, payeeUUID)))
+			if tt.origins != nil {
+				req.Header["Origin"] = tt.origins
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if tt.wantStatus != 403 {
+				return
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+				t.Fatalf("content type = %q", ct)
+			}
+			if got := strings.TrimSpace(rec.Body.String()); got != refused {
+				t.Fatalf("body = %q, want %q", got, refused)
+			}
+			if p.calls != 0 {
+				t.Fatalf("Execute calls = %d, want 0", p.calls)
+			}
+			if !strings.Contains(logs.String(), "level=WARN") || strings.Contains(logs.String(), "level=ERROR") {
+				t.Fatalf("want a Warn and no Error log, got %q", logs.String())
+			}
+		})
+	}
+}
