@@ -152,6 +152,26 @@ $1,700.75, Nair $14,050.50.
   services) and `make test` (all tests, including those needing PostgreSQL).
   (lead)
 
+- Small decisions about input and formats are made by the lead and marked
+  `(lead)`. The user is asked only about the schema, money, concurrency and
+  departures from the challenge. (user)
+- The payment transaction has a deadline shorter than the server's write
+  timeout. (user) It is 5 seconds for the whole of locking, checks and writes,
+  retries included. When it expires the transaction is rolled back, nothing is
+  written and the answer is `503` `{"error":"request timed out"}`. (lead)
+- The deadline and a client disconnect never interrupt a commit halfway: once
+  the work is done the commit runs under its own 2-second limit, so the client
+  is not told "timed out" about a payment that was applied. (lead)
+- The use case recomputes the request total from the payments and debits that
+  value. (user) A total that overflows or differs from the one the parser
+  computed is an internal error (`500`), nothing written. (lead)
+- The payment list is not counted while streaming; the 1000-item limit is
+  checked after decoding, under the 4 MiB body limit. Declined by the user; do
+  not raise again. (user)
+- Concurrency tests run against a real PostgreSQL with many simultaneous
+  requests, including opposing transfers A to B and B to A, and fail (not
+  log) on a negative balance, a changed sum of balances or a deadlock. (user)
+
 ## Out of scope
 
 - Idempotency of requests: named as an improvement in the README. (user)
