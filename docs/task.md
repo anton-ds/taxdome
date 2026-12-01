@@ -202,8 +202,9 @@ _One line per finished task: number, title, track._
   UTF-8 rejected in `payreq`), `full`.
 - 005: Transaction deadline (5 s, `503`), detached commit, recomputed total,
   concurrency tests that fail on a broken invariant or a deadlock, `full`.
-  Open, undecided: the server's `WriteTimeout` (10 s) also covers reading the
-  body, so a slow body plus deadline plus commit can exceed it and the client
-  gets no answer for an applied payment (R5/S2); a `500` after a failed commit
-  means "outcome unknown" and the docs do not say so (S1); the build image
-  `golang:1.26-alpine` is not pinned to a patch release (S3).
+- 006: `WriteTimeout` computed to cover body read, deadline and commit (20 s),
+  build image pinned to Go 1.26.11 with `make vuln` clean, "outcome unknown"
+  documented for a `500` after a failed commit, `full`. Open, undecided: the
+  graceful shutdown limit is still 10 s while a request may run about 17 s
+  (R2); the Go image tag lives in both `Makefile` and `Dockerfile` with
+  nothing keeping them equal (R3) and is pinned by tag, not digest (S3).
