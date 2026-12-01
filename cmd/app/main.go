@@ -28,6 +28,11 @@ const (
 	// commit, plus a margin; otherwise a slow body could leave the client
 	// without an answer for a payment that was applied.
 	writeTimeout = readTimeout + executionDeadline + bulkpay.CommitTimeout + 3*time.Second
+	// shutdownLimit is how long graceful shutdown waits for requests in
+	// flight: a request may legitimately run as long as writeTimeout.
+	// docker-compose.yml gives the container a longer stop_grace_period so
+	// Docker does not kill the process before this limit.
+	shutdownLimit = writeTimeout
 )
 
 func main() {
@@ -76,10 +81,7 @@ func run(log *slog.Logger) error {
 	case <-ctx.Done():
 	}
 	log.Info("shutting down")
-	// A request in flight may legitimately run as long as the server's write
-	// timeout, so shutdown waits that long; docker-compose.yml gives the
-	// container a longer stop_grace_period so it is not killed first.
-	shutCtx, shutCancel := context.WithTimeout(context.Background(), writeTimeout)
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), shutdownLimit)
 	defer shutCancel()
 	if err := srv.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("http: shutdown: %w", err)
