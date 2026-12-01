@@ -152,6 +152,12 @@ keeps its id._
 - PG-11. Tests of concurrent behaviour run against a real PostgreSQL and assert
   invariants, not timing.
 
+### project
+
+- P-1. A firm uuid taken from a request is checked for format and length and
+  converted to lower case before it reaches the database. (user) The column is
+  `TEXT`, so the database neither validates nor case-folds it.
+
 ## Invariants
 
 _What must stay true after any sequence of operations. Reviewers treat a break

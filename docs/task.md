@@ -111,6 +111,25 @@ $1,700.75, Nair $14,050.50.
   (user)
 - The schema is not migrated in place: nothing is released yet, so a database
   created by an older schema is dropped with `docker compose down -v`. (lead)
+- No startup check that the live column types match `schema.sql`. Declined by
+  the user; do not raise again. (user)
+- No indexes on `payments` and no length or non-empty check on `firms.name`.
+  (user)
+- A firm uuid from a request is validated (format, length) and lower-cased
+  before the database: rule P-1 in `conventions`. (user)
+- One request holds at most 1000 payments; more is rejected with `400`. (user)
+- An empty `payments` list is rejected with `400`. (lead)
+- Accepted uuid form: the canonical 36 characters `8-4-4-4-12` of hex digits,
+  either case. No braces, `urn:` prefix or hyphen-less form. (lead)
+- Accepted amount form: one or more digits, optionally a dot and one or two
+  digits. `"5."`, `".5"`, signs, exponents and spaces are rejected; leading
+  zeros are accepted. An amount, and the total of a request, must fit a signed
+  64-bit number of cents; otherwise `400`. (lead)
+- `description` is a required string, may be empty, at most 500 Unicode code
+  points (as PostgreSQL `char_length` counts), and may not contain U+0000,
+  which PostgreSQL `TEXT` cannot store. (lead)
+- Unknown JSON fields are ignored; anything after the JSON object is `400`.
+  (lead)
 - Makefile entry points: `make check` (formatting, vet, tests without external
   services) and `make test` (all tests, including those needing PostgreSQL).
   (lead)
