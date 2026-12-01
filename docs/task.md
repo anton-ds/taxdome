@@ -172,6 +172,16 @@ $1,700.75, Nair $14,050.50.
   requests, including opposing transfers A to B and B to A, and fail (not
   log) on a negative balance, a changed sum of balances or a deadlock. (user)
 
+- The server's `WriteTimeout` covers reading the body, the execution deadline
+  and the commit. (user) It is computed as `ReadTimeout` (10 s) + deadline
+  (5 s) + commit limit (2 s) + a 3-second margin = 20 s. (lead)
+- A `500` after a failed commit means "outcome unknown", not "nothing
+  written"; the cure is an idempotency key. The README and the architecture
+  doc say so. (user)
+- The build image is pinned to the latest patch release of Go 1.26 and
+  `govulncheck` must show no `MaxBytesReader` vulnerability with that
+  toolchain. (user)
+
 ## Out of scope
 
 - Idempotency of requests: named as an improvement in the README. (user)

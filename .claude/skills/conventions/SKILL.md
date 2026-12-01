@@ -25,6 +25,9 @@ _Languages, databases, images, runtime. Decided by the user, written by the lead
 - PostgreSQL, image `postgres:16.12-alpine3.22`. (user)
 - The application runs in Docker as well; the whole system starts with one
   `docker compose up --build`. (user)
+- The build image is pinned to an exact patch release of Go 1.26, the latest
+  one, never the floating `golang:1.26-alpine`. (user) The exact tag is under
+  Libraries.
 
 ## Packs in use
 
