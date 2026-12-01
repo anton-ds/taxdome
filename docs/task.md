@@ -167,6 +167,9 @@ _One line per finished task: number, title, track._
   the 500-character limit in code are still to be built with the payment
   endpoint.
 - 003: Bulk payment request parsing and validation (`internal/payreq`, pure
-  logic, no HTTP or database), `normal`. Open: duplicate JSON keys (last one
-  wins) and invalid UTF-8 in strings (replaced with U+FFFD) are accepted and
-  undecided.
+  logic, no HTTP or database), `normal`.
+- 004: `POST /bulk_payments` (`internal/bulkpay` use case, handler, invalid
+  UTF-8 rejected in `payreq`), `full`. Open MINOR findings, undecided: no
+  deadline on the transaction (R6/S2), the item limit is checked only after
+  the whole list is decoded (S1), the debit uses `TotalCents` without
+  re-checking it against the payments (R3).
