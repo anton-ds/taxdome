@@ -282,6 +282,14 @@ the user's decision._
   hole, but it should close together with it.
 - Tests: the CSP test computes the expected hashes with the production
   helpers; the test database helper exists in three copies.
+- The `Origin` check does not stop DNS rebinding (there `Origin` and `Host`
+  agree); a `Host` allow-list on every route would. It logs the raw `Origin`
+  with no length cap (headers may be up to 1 MiB). It compares with Unicode
+  case folding, wider than ASCII, and has no test for a host without a port.
+- A client disconnect is logged at Error; the database password falls back
+  silently to the committed development default; the application connects as
+  the database superuser; `alpine:3.22` floats; the container has no
+  `read_only` or `cap_drop`.
 
 ## Out of scope
 
@@ -312,3 +320,7 @@ _One line per finished task: number, title, track._
   improvements".
 - 008: Sample descriptions from the challenge in the page and the README;
   `internal/ledger` renamed to `internal/query`, `fast`.
+- 009: `POST /bulk_payments` refuses a request whose `Origin` differs from
+  `Host` with `403`, `full`. Found by the pre-push security review of the
+  whole history (S1). Its other MAJOR, the item limit checked after decoding
+  (S2), is accepted by the user and pushed as a known finding.
