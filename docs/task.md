@@ -182,6 +182,62 @@ $1,700.75, Nair $14,050.50.
   `govulncheck` must show no `MaxBytesReader` vulnerability with that
   toolchain. (user)
 
+- The graceful shutdown limit is derived from the same constants as
+  `WriteTimeout`. (user) It equals `WriteTimeout` (20 s), and the `app`
+  service gets `stop_grace_period: 25s` so Docker does not kill it first.
+  (lead)
+- Work on the payment endpoint ends here. The MINOR findings still open are
+  not fixed; the README lists them among possible improvements (see "Possible
+  improvements" below). (user)
+- A UI: `GET /firms` (`id`, `name`, `uuid`, `balance_cents`), `GET /payments`
+  (the last 50), and one static page on `GET /`, no frameworks, served by the
+  application. Left panel "Firms" with balances in dollars; right panel "Bulk
+  payment" with a textarea holding the challenge's sample, a "Send" button and
+  a block with the response code and body; below, "Recent payments". The
+  tables refresh after a send. Text from the database goes into the page as
+  text, never as HTML. (user)
+- `GET /firms` answers `{"firms":[...]}` ordered by `id`; `GET /payments`
+  answers `{"payments":[...]}`, newest first by `id`, each with `id`,
+  `payer_firm_id`, `payee_firm_id`, `amount_cents`, `description`,
+  `created_at` (RFC 3339, UTC). (lead)
+- Cents travel as JSON numbers. The page formats dollars with integer
+  arithmetic, exact up to 2^53 cents (about $90 trillion); beyond that only
+  the display in the browser loses precision, never the stored data. (lead)
+- The page is one HTML document with no external resources and a
+  Content-Security-Policy that allows no arbitrary inline script. (lead)
+
+## Possible improvements
+
+_Collected for the README. Known gaps and the MINOR findings left open by
+the user's decision._
+
+- No authentication or authorization; no idempotency key (a retry after a
+  lost response or a `500` with unknown outcome pays twice); no rate limiting
+  or cap on concurrent connections (a connection may be held up to 20 s).
+- The 1000-item limit is checked after the whole list is decoded; a 4 MiB
+  body of tiny items costs tens of megabytes before the `400`. A streaming
+  count would bound it.
+- The schema is not migrated in place and nothing detects a database created
+  by an older `schema.sql`.
+- No pool size, `lock_timeout` or `statement_timeout` is set; requests on one
+  payer queue on the row lock and `/health` shares the pool.
+- A timeout during a lock wait closes one pool connection each time.
+- Duplicate JSON keys are accepted, the last one wins.
+- The Go image tag is written in both `Makefile` and `Dockerfile` with nothing
+  keeping them equal, and is pinned by tag, not by digest.
+- Tests: the branches "deadline expired just before commit" and "commit
+  survives a cancelled caller" are not covered; the relation between the
+  timeouts is not tested; no handler test for a failed body read (`400`);
+  two concurrency tests could panic or hang instead of failing cleanly;
+  `TestColumnTypes` does not filter by schema; accepted descriptions are not
+  compared with the input in every case.
+- Small code and doc points: `bulkpay.New` accepts a zero or negative
+  deadline; the retry log says "giving up after 3 attempts" when the context
+  was cancelled; a comment promises `context.DeadlineExceeded` in the chain
+  in every timeout case.
+- No indexes on `payments` (by decision); a payment history query would need
+  them.
+
 ## Out of scope
 
 - Idempotency of requests: named as an improvement in the README. (user)

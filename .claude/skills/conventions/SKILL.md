@@ -170,6 +170,9 @@ keeps its id._
 - P-1. A firm uuid taken from a request is checked for format and length and
   converted to lower case before it reaches the database. (user) The column is
   `TEXT`, so the database neither validates nor case-folds it.
+- P-2. `GET /` serves the one static HTML page as `text/html`. H-4 (one
+  content type, one error shape) applies to every other response. (the page
+  is the user's request; the wording of this exception is the lead's)
 
 ## Invariants
 
