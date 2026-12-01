@@ -283,11 +283,8 @@ _One line per finished task: number, title, track._
   build image pinned to Go 1.26.11 with `make vuln` clean, "outcome unknown"
   documented for a `500` after a failed commit, `full`.
 - 007: Shutdown limit tied to `WriteTimeout` with `stop_grace_period: 25s`;
-  `GET /firms`, `GET /payments` (`internal/ledger`), the page on `GET /`,
-  `full`. The page has not been opened in a browser by the team: the manual
-  check is the user's. The textarea sample is not verified against the PDF:
-  two of its three descriptions were written by the lead. Open MINOR
-  findings, undecided: overlapping table reloads can show stale balances
-  (R3); read endpoints have no deadline of their own (S1); JSON responses
-  lack `nosniff` (S3); the CSP test reuses production helpers (R4); a third
-  copy of the test database helper (R5).
+  `GET /firms`, `GET /payments`, the page on `GET /`, `full`. The user checked
+  the page in a browser. Its open MINOR findings are under "Possible
+  improvements".
+- 008: Sample descriptions from the challenge in the page and the README;
+  `internal/ledger` renamed to `internal/query`, `fast`.
