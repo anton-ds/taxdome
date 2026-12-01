@@ -19,3 +19,5 @@ Use when: the project exposes an HTTP API.
   request.
 - H-9. User-supplied text shown in a web page goes in as text, never as HTML.
 - H-10. Each endpoint has a test for the success path and for each rejection.
+- H-11. Identifiers taken from a request are checked for format and length and
+  normalized before they reach storage.

@@ -130,6 +130,24 @@ $1,700.75, Nair $14,050.50.
   which PostgreSQL `TEXT` cannot store. (lead)
 - Unknown JSON fields are ignored; anything after the JSON object is `400`.
   (lead)
+- A request body with invalid UTF-8 is rejected with `400`. (user) The same
+  goes for a lone surrogate escape such as `"\ud800"` in a string. (lead)
+- Duplicate JSON keys are left as they are (the last one wins); the README
+  lists it as known behaviour. (user)
+- The endpoint is `POST /bulk_payments`. It works in one transaction: lock
+  all firms of the request in `id` order, check the balance on the locked
+  rows, insert the payments in one batch, update the balances. An unknown firm
+  and insufficient funds are `422` and nothing is written. (user)
+- The request body is limited in size. (user) The limit is 4 MiB (4194304
+  bytes): the largest valid request, 1000 payments with 500-character
+  descriptions of 4-byte characters, is about 2.1 MB. A larger body is
+  rejected with `413`. (lead)
+- Success is `201` with the body `{"status":"created"}`. (lead)
+- A credit that would push a payee's balance past the signed 64-bit range is
+  rejected with `422` and nothing is written. (lead)
+- The transaction is retried on serialization failure and deadlock (PG-8) at
+  most 3 attempts in total; after that the answer is `500` in the error shape.
+  (lead)
 - Makefile entry points: `make check` (formatting, vet, tests without external
   services) and `make test` (all tests, including those needing PostgreSQL).
   (lead)
