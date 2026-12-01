@@ -42,8 +42,11 @@ _Names of the rule packs added to this project._
 
 _Each dependency with one line on why it is there. Written by the worker._
 
-- Go 1.26 (`go.mod`; build image `golang:1.26-alpine`, runtime `alpine:3.22`).
-  The newest toolchain installed on the dev machine and available as an image.
+- Go 1.26 (`go.mod`; build image `golang:1.26.11-alpine`, runtime
+  `alpine:3.22`). `1.26.11` is the newest 1.26 patch on go.dev/dl and Docker
+  Hub; the same tag is `GO_IMAGE` in the `Makefile`.
+- `golang.org/x/vuln/cmd/govulncheck` v1.10.0: run by `make vuln` through
+  `go run`, not a module dependency.
 - `github.com/jackc/pgx/v5` (`pgxpool`): the standard PostgreSQL driver for Go
   with a built-in pool; it exposes SQLSTATE codes for PG-8 and the tests.
 - Everything else is the standard library (`net/http` router, `log/slog`,
@@ -62,6 +65,7 @@ by the worker as soon as they exist._
 | Run the system | `docker compose up --build` (or `make run`) |
 | Wait until ready | `docker compose up --build -d --wait` |
 | Stop and drop data | `docker compose down -v` (or `make clean`) |
+| Vulnerability scan | `make vuln` (needs Docker; `govulncheck ./...` inside `golang:1.26.11-alpine`, source mounted read-only; non-zero on a reachable vulnerability) |
 | Format | `make fmt` |
 
 ## Layout
