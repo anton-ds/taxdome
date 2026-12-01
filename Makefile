@@ -1,6 +1,7 @@
 .PHONY: help check test fmt build run clean
 
 TEST_DB_IMAGE := postgres:16.12-alpine3.22
+GOTESTFLAGS ?=
 
 help: ## List targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/ -/'
@@ -17,7 +18,7 @@ test: ## All tests; needs Docker, starts a throwaway PostgreSQL on a free local 
 	trap 'docker stop $$cid >/dev/null; docker rm $$cid >/dev/null' EXIT; \
 	until docker exec $$cid pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 0.5; done; \
 	port=$$(docker port $$cid 5432/tcp | head -n1 | sed 's/.*://'); \
-	TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:$$port/postgres" go test -count=1 -tags integration ./...
+	TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:$$port/postgres" go test -count=1 -tags integration $(GOTESTFLAGS) ./...
 
 fmt: ## Format the code
 	gofmt -w .
