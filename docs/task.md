@@ -148,3 +148,7 @@ _One line per finished task: number, title, track._
   `description` at most 500 characters), `full`. The `uuid` format check and
   the 500-character limit in code are still to be built with the payment
   endpoint.
+- 003: Bulk payment request parsing and validation (`internal/payreq`, pure
+  logic, no HTTP or database), `normal`. Open: duplicate JSON keys (last one
+  wins) and invalid UTF-8 in strings (replaced with U+FFFD) are accepted and
+  undecided.
