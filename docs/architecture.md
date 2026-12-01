@@ -67,7 +67,9 @@ between requests, so any number of instances can run against one database.
    6. Commit.
 
    Arrays are passed as parameters; no SQL is built from request data. Parsing
-   and building the arrays happen before `Begin`.
+   and the list of distinct uuids are prepared before `Begin`. The insert and
+   update arrays are built in memory after the locking SELECT, because they
+   need the firm ids it returns.
 
 Why this locking order: two requests that touch the same firms, even in
 opposite payer and payee roles, all take their row locks in ascending `id`
