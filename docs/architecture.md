@@ -51,7 +51,11 @@ between requests, so any number of instances can run against one database.
    writes the result. The `Payer` interface is declared there so handler tests
    need no database.
 2. `payreq.Parse`: pure validation (see above), no database.
-3. `bulkpay.Service.Execute`: one transaction, retried as a whole.
+3. `bulkpay.Service.Execute`: one transaction, retried as a whole. Before
+   anything else it recomputes the total from the payments (overflow-checked)
+   and debits that value, never `req.TotalCents`; a request whose claimed total
+   differs, or whose sum overflows, is an internal error (`500`) before any
+   write. The funds check uses the recomputed total too.
    1. `SELECT id, uuid, balance_cents FROM firms WHERE uuid = ANY($1) ORDER BY
       id FOR UPDATE` locks the payer and every payee (each once) in one
       statement.
@@ -64,7 +68,7 @@ between requests, so any number of instances can run against one database.
       writes all payments in request order.
    5. One `UPDATE firms ... FROM unnest(ids, deltas)` moves the money: the
       payer by `-total`, each payee by the sum of its payments.
-   6. Commit.
+   6. Commit (see "Deadline and commit").
 
    Arrays are passed as parameters; no SQL is built from request data. Parsing
    and the list of distinct uuids are prepared before `Begin`. The insert and
@@ -82,6 +86,25 @@ row a decision depends on is locked first. If the transaction still fails
 with `40001` or `40P01`, it is run again, at most 3 attempts in total; a
 different error is not retried.
 
+### Deadline and commit
+
+`New(pool, deadline)` takes the execution deadline; `main` passes 5 seconds.
+One call to `Execute` (locking, checks, writes, all retry attempts together)
+runs under a context derived from the caller's with that deadline. The 5
+seconds stay below the server's `WriteTimeout` (10 seconds) so the client gets
+its answer. When the deadline expires before the commit starts, the
+transaction is rolled back, nothing is written, and `Execute` returns an error
+matching `bulkpay.ErrTimeout`. There is no retry after the deadline.
+
+The commit is never cut short by the deadline or by a cancelled request: once
+every statement has succeeded, `Commit` runs on a context detached from the
+request (`context.WithoutCancel`) with its own limit of 2 seconds
+(`CommitTimeout`). If the deadline had already expired when the statements
+finished, the transaction is rolled back instead and the result is
+`ErrTimeout`. A failed commit is an internal error, not a timeout. The
+rollback also runs detached, so it is a real rollback and not a dropped
+connection.
+
 Status codes (one mapping function in `httpapi`):
 
 | Status | When | Body message |
@@ -94,6 +117,7 @@ Status codes (one mapping function in `httpapi`):
 | 422 | a uuid matches no firm | `unknown firm: <uuid>` |
 | 422 | payer balance below the total | `insufficient funds` |
 | 422 | a payee balance would pass the `int64` range | `payee balance would exceed the allowed maximum` |
+| 503 | execution deadline expired, nothing written (`bulkpay.ErrTimeout`) | `request timed out` |
 | 500 | anything else, retries exhausted included | `internal error`; the cause is logged only |
 
 Errors are `{"error":"<message>"}`; every response is `application/json`. No
@@ -133,7 +157,23 @@ Pure tests run with plain `go test`. Tests that need PostgreSQL carry the
 `integration` build tag and read `TEST_DATABASE_URL`; each test creates its own
 empty database on that server. `make test` provides the server. The `bulkpay`
 integration tests cover the sample request, rejections that must leave the
-data unchanged, and concurrent requests from several pools (separate
-connections, as separate instances would have) that assert invariants: no
-negative balance, a constant sum, each balance equal to its start plus the
-rows of `payments`, and no more accepted requests than the payer can afford.
+data unchanged, the deadline (`TestExecuteDeadline`: another connection holds
+the payer's row), a request with a wrong total, and concurrent requests from
+several pools (separate connections, as separate instances would have):
+firms paying each other in opposite directions
+(`TestConcurrentOpposingTransfers`, 400 requests), random requests among 5 and
+among 30 firms with several payees (`TestConcurrentOverlappingFirms`,
+`TestConcurrentManyFirms`), and one payer who can afford exactly three
+requests. They assert invariants only: no negative balance, a constant sum,
+each balance equal to its start plus the rows of `payments`, every `Execute`
+result either success or insufficient funds (a timeout or an internal error
+fails the test), no deadlock, and a bound on the whole run so a stuck lock
+fails instead of hanging.
+
+Deadlocks are detected by a `pgx.QueryTracer` set on every connection of every
+test instance. It counts statements that ended with SQLSTATE `40P01` at the
+moment the driver receives them, so a deadlock that the retry in `Execute`
+would hide is still seen, and nothing depends on the lagging statistics views.
+`TestDeadlockTracerSeesDeadlock` creates a real deadlock to show the tracer
+counts it. `make test GOTESTFLAGS='-race -count=5 -run Concurrent -v'` repeats
+the concurrent tests.

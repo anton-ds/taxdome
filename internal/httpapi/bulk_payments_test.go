@@ -67,6 +67,7 @@ func TestBulkPayments(t *testing.T) {
 		{"insufficient funds", reqBody(payerUUID, payeeUUID), bulkpay.ErrInsufficientFunds, 422, `{"error":"insufficient funds"}`, 1},
 		{"balance overflow", reqBody(payerUUID, payeeUUID), fmt.Errorf("wrapped: %w", bulkpay.ErrBalanceOverflow), 422,
 			`{"error":"payee balance would exceed the allowed maximum"}`, 1},
+		{"timeout", reqBody(payerUUID, payeeUUID), fmt.Errorf("wrapped: %w", bulkpay.ErrTimeout), 503, `{"error":"request timed out"}`, 1},
 		{"internal error", reqBody(payerUUID, payeeUUID), errors.New("pq: relation firms secret detail"), 500, `{"error":"internal error"}`, 1},
 	}
 	for _, tt := range tests {

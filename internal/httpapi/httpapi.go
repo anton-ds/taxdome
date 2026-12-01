@@ -124,6 +124,9 @@ func (rs responder) mapError(err error) (int, string) {
 		return http.StatusUnprocessableEntity, unknown.Error()
 	case errors.Is(err, bulkpay.ErrInsufficientFunds):
 		return http.StatusUnprocessableEntity, "insufficient funds"
+	case errors.Is(err, bulkpay.ErrTimeout):
+		rs.log.Warn("bulk_payments: timed out", "err", err)
+		return http.StatusServiceUnavailable, "request timed out"
 	case errors.Is(err, bulkpay.ErrBalanceOverflow):
 		return http.StatusUnprocessableEntity, "payee balance would exceed the allowed maximum"
 	}

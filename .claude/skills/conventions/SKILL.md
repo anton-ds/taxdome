@@ -55,6 +55,7 @@ by the worker as soon as they exist._
 |---|---|
 | Fast checks (gofmt, vet, tests without services) | `make check` |
 | All tests, incl. PostgreSQL | `make test` (needs Docker; starts a throwaway `postgres:16.12-alpine3.22` on a free local port, passes `TEST_DATABASE_URL`, runs `go test -tags integration ./...`, removes the container) |
+| Extra `go test` flags for `make test` | `make test GOTESTFLAGS='-race -count=5 -run Concurrent -v'` |
 | Run the system | `docker compose up --build` (or `make run`) |
 | Wait until ready | `docker compose up --build -d --wait` |
 | Stop and drop data | `docker compose down -v` (or `make clean`) |
@@ -71,7 +72,7 @@ _Directories and what each is responsible for. Written by the worker._
 - `internal/httpapi/`: router and handlers (`/health`, `POST /bulk_payments`).
 - `internal/bulkpay/`: the use case that executes a validated request in one
   PostgreSQL transaction (locking, checks, batch insert, balance update,
-  retry); integration tests behind the `integration` build tag.
+  retry, execution deadline, detached commit); integration tests behind the `integration` build tag.
 - `internal/payreq/`: pure parsing and validation of a bulk payment request
   body (no HTTP, no database).
 - `Dockerfile`, `docker-compose.yml`, `.env.example`: the containerised system.

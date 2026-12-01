@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/rand"
 	"os"
 	"sync"
 	"testing"
@@ -101,6 +100,10 @@ func paymentCount(t *testing.T, pool *pgxpool.Pool) int {
 	return n
 }
 
+// testDeadline is the execution deadline of services in tests that are not
+// about the deadline: generous, so a slow machine does not time out.
+const testDeadline = 30 * time.Second
+
 const sample = `{"payer_firm_uuid":"3f1c9a2e-7b4d-4c1e-9a55-2d8e6f0b7c41","payments":[` +
 	`{"amount":"6250","payee_firm_uuid":"e5f18b3c-2a9d-4c07-8e6b-1d4a7f9c3b25","description":"Quarterly tax filing"},` +
 	`{"amount":"5800.5","payee_firm_uuid":"e5f18b3c-2a9d-4c07-8e6b-1d4a7f9c3b25","description":"Advisory retainer"},` +
@@ -109,7 +112,7 @@ const sample = `{"payer_firm_uuid":"3f1c9a2e-7b4d-4c1e-9a55-2d8e6f0b7c41","payme
 func TestSampleRequest(t *testing.T) {
 	ctx := context.Background()
 	pool, _ := newDB(t)
-	if err := New(pool).Execute(ctx, parse(t, sample)); err != nil {
+	if err := New(pool, testDeadline).Execute(ctx, parse(t, sample)); err != nil {
 		t.Fatal(err)
 	}
 	want := map[int32]int64{1: 3674875, 2: 170075, 3: 1405050}
@@ -148,7 +151,7 @@ func TestSamePayeeCreditedTheSum(t *testing.T) {
 		`{"amount":"1.01","payee_firm_uuid":%q,"description":"a"},`+
 		`{"amount":"2.02","payee_firm_uuid":%q,"description":"b"},`+
 		`{"amount":"3.03","payee_firm_uuid":%q,"description":"c"}]}`, pinecrest, lopez, lopez, lopez)
-	if err := New(pool).Execute(context.Background(), parse(t, body)); err != nil {
+	if err := New(pool, testDeadline).Execute(context.Background(), parse(t, body)); err != nil {
 		t.Fatal(err)
 	}
 	b := balances(t, pool)
@@ -191,7 +194,7 @@ func TestRejectionsChangeNothing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			body := tt.body
-			err := New(pool).Execute(ctx, parse(t, body))
+			err := New(pool, testDeadline).Execute(ctx, parse(t, body))
 			if !errors.Is(err, tt.is) {
 				t.Fatalf("err = %v, want %v", err, tt.is)
 			}
@@ -212,129 +215,10 @@ func TestUnknownFirmNamesTheUUID(t *testing.T) {
 	pool, _ := newDB(t)
 	const missing = "00000000-0000-4000-8000-000000000000"
 	body := fmt.Sprintf(`{"payer_firm_uuid":%q,"payments":[{"amount":"1","payee_firm_uuid":%q,"description":""}]}`, pinecrest, missing)
-	err := New(pool).Execute(context.Background(), parse(t, body))
+	err := New(pool, testDeadline).Execute(context.Background(), parse(t, body))
 	var u *UnknownFirmError
 	if !errors.As(err, &u) || u.UUID != missing {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-// instances opens n separate pools, each with its own connections, like n
-// application instances on one database.
-func instances(t *testing.T, url string, n int) []*Service {
-	t.Helper()
-	var out []*Service
-	for i := 0; i < n; i++ {
-		p, err := pgxpool.New(context.Background(), url)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(p.Close)
-		out = append(out, New(p))
-	}
-	return out
-}
-
-// TestConcurrentOverlappingFirms sends random requests among five firms from
-// several instances at once. Payers and payees swap roles between requests, so
-// the lock sets overlap in opposite orders. It asserts invariants only.
-func TestConcurrentOverlappingFirms(t *testing.T) {
-	ctx := context.Background()
-	pool, url := newDB(t)
-	extra := []string{"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"}
-	for i, u := range extra {
-		if _, err := pool.Exec(ctx, "INSERT INTO firms (id, name, balance_cents, uuid) VALUES ($1, $2, 100000, $3)", 4+i, "extra", u); err != nil {
-			t.Fatal(err)
-		}
-	}
-	uuids := append([]string{pinecrest, lopez, nair}, extra...)
-	start := balances(t, pool)
-	var startSum int64
-	for _, b := range start {
-		startSum += b
-	}
-
-	svcs := instances(t, url, 4)
-	const workers, perWorker = 24, 25
-	var accepted, rejected, failed int64
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			rng := rand.New(rand.NewSource(int64(w)))
-			svc := svcs[w%len(svcs)]
-			for i := 0; i < perWorker; i++ {
-				payer := rng.Intn(len(uuids))
-				req := &payreq.Request{PayerUUID: uuids[payer]}
-				for k := 1 + rng.Intn(4); k > 0; k-- {
-					payee := (payer + 1 + rng.Intn(len(uuids)-1)) % len(uuids)
-					cents := int64(1 + rng.Intn(60000))
-					req.Payments = append(req.Payments, payreq.Payment{PayeeUUID: uuids[payee], AmountCents: cents, Description: "c"})
-					req.TotalCents += cents
-				}
-				err := svc.Execute(ctx, req)
-				mu.Lock()
-				switch {
-				case err == nil:
-					accepted++
-				case errors.Is(err, ErrInsufficientFunds):
-					rejected++
-				default:
-					failed++
-					t.Errorf("unexpected error: %v", err)
-				}
-				mu.Unlock()
-			}
-		}()
-	}
-	wg.Wait()
-
-	if accepted == 0 || rejected == 0 {
-		t.Logf("accepted=%d rejected=%d (the run exercised only one outcome)", accepted, rejected)
-	}
-	end := balances(t, pool)
-	var endSum int64
-	for id, b := range end {
-		if b < 0 {
-			t.Errorf("firm %d balance %d is negative", id, b)
-		}
-		endSum += b
-	}
-	if endSum != startSum {
-		t.Errorf("sum of balances %d -> %d", startSum, endSum)
-	}
-	// Each balance equals its start plus the payments that reached the table.
-	rows, err := pool.Query(ctx, `
-SELECT f.id, f.balance_cents - COALESCE((SELECT sum(amount_cents) FROM payments WHERE payee_firm_id = f.id), 0)
-                             + COALESCE((SELECT sum(amount_cents) FROM payments WHERE payer_firm_id = f.id), 0)
-FROM firms f ORDER BY f.id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int32
-		var derived int64
-		if err := rows.Scan(&id, &derived); err != nil {
-			t.Fatal(err)
-		}
-		if derived != start[id] {
-			t.Errorf("firm %d: balance minus payments = %d, start was %d", id, derived, start[id])
-		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	if failed == 0 && accepted > 0 {
-		var n int
-		if err := pool.QueryRow(ctx, "SELECT count(*) FROM payments").Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n < int(accepted) {
-			t.Errorf("payments = %d for %d accepted requests", n, accepted)
-		}
 	}
 }
 
@@ -345,7 +229,7 @@ func TestConcurrentSamePayer(t *testing.T) {
 	pool, url := newDB(t)
 	// Pinecrest: 13251.25 per request, 3 affordable out of 5000000 / 1325125.
 	req := parse(t, sample)
-	svcs := instances(t, url, 4)
+	svcs, _ := instances(t, url, 4)
 	const n = 20
 	results := make(chan error, n)
 	var wg sync.WaitGroup

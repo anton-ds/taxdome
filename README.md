@@ -44,6 +44,7 @@ and changes nothing.
 | 405 | method other than `POST` |
 | 413 | body larger than 4194304 bytes |
 | 422 | payment to oneself, unknown firm, insufficient funds, or a payee balance that would overflow |
+| 503 | the request did not finish within 5 seconds (for example a locked row); nothing was written; `{"error":"request timed out"}` |
 | 500 | internal failure; the cause is only in the log |
 
 Errors are `{"error":"<message>"}`. Details: `docs/architecture.md`.
@@ -52,7 +53,9 @@ Errors are `{"error":"<message>"}`. Details: `docs/architecture.md`.
 
 - `make check`: gofmt, `go vet`, tests that need no external service.
 - `make test`: all tests. Needs Docker: it starts a throwaway PostgreSQL
-  container on a free local port and removes it afterwards.
+  container on a free local port and removes it afterwards. Extra `go test`
+  flags go in `GOTESTFLAGS`, for example
+  `make test GOTESTFLAGS='-race -count=5 -run Concurrent -v'`.
 
 ## Assumptions
 

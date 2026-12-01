@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +19,12 @@ import (
 // with a serialization failure or a deadlock.
 const MaxAttempts = 3
 
+// CommitTimeout bounds the commit. The commit runs detached from the request
+// context and from the execution deadline, so a cancelled client or an
+// expired deadline cannot leave a transaction half-finished on the client
+// side (the outcome would be unknown to the caller).
+const CommitTimeout = 2 * time.Second
+
 var (
 	// ErrInsufficientFunds: the payer's locked balance is below the total.
 	ErrInsufficientFunds = errors.New("insufficient funds")
@@ -25,6 +32,13 @@ var (
 	ErrBalanceOverflow = errors.New("balance overflow")
 	// ErrUnknownFirm matches every *UnknownFirmError.
 	ErrUnknownFirm = errors.New("unknown firm")
+	// ErrTimeout: the execution deadline expired before the commit started.
+	// The transaction was rolled back and nothing was written.
+	ErrTimeout = errors.New("bulkpay: execution deadline expired")
+
+	// errCommit marks a failed commit, which is an internal error even when
+	// the execution deadline has expired by then.
+	errCommit = errors.New("commit failed")
 )
 
 // UnknownFirmError says which uuid of the request matched no firm.
@@ -37,16 +51,59 @@ func (e *UnknownFirmError) Is(target error) bool { return target == ErrUnknownFi
 
 // Service runs bulk payments. It keeps no state besides the pool, so any
 // number of instances can serve the same database.
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool     *pgxpool.Pool
+	deadline time.Duration
+}
 
-// New returns a Service on pool.
-func New(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+// New returns a Service on pool. deadline bounds one whole execution of a
+// request: locking, checks, writes and all retry attempts (not the commit,
+// see CommitTimeout).
+func New(pool *pgxpool.Pool, deadline time.Duration) *Service {
+	return &Service{pool: pool, deadline: deadline}
+}
 
 // Execute applies req atomically. A domain failure is returned as
 // ErrInsufficientFunds, ErrBalanceOverflow or an *UnknownFirmError and leaves
-// the database unchanged. Any other error is an internal failure.
+// the database unchanged. ErrTimeout means the deadline expired before the
+// commit and nothing was written. Any other error is an internal failure.
 func (s *Service) Execute(ctx context.Context, req *payreq.Request) error {
-	return retry(ctx, MaxAttempts, func() error { return s.attempt(ctx, req) })
+	// The debit is the sum of the payments, never the caller's TotalCents
+	// (M-3). A request that does not add up is a bug of the caller.
+	total, err := sumPayments(req)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, s.deadline)
+	defer cancel()
+	err = retry(ctx, MaxAttempts, func() error { return s.attempt(ctx, req, total) })
+	if err != nil && !isDomain(err) && !errors.Is(err, errCommit) &&
+		errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %v", ErrTimeout, err)
+	}
+	return err
+}
+
+func isDomain(err error) bool {
+	return errors.Is(err, ErrInsufficientFunds) || errors.Is(err, ErrBalanceOverflow) ||
+		errors.Is(err, ErrUnknownFirm)
+}
+
+// sumPayments adds the amounts with an overflow check and compares the sum
+// with the total the request claims.
+func sumPayments(req *payreq.Request) (int64, error) {
+	var total int64
+	for _, p := range req.Payments {
+		if p.AmountCents > math.MaxInt64-total {
+			return 0, errors.New("bulkpay: payments total overflows int64")
+		}
+		total += p.AmountCents
+	}
+	if total != req.TotalCents {
+		return 0, fmt.Errorf("bulkpay: request total %d differs from the sum of payments %d", req.TotalCents, total)
+	}
+	return total, nil
 }
 
 // retry runs fn up to attempts times in total, repeating only after a
@@ -57,7 +114,7 @@ func retry(ctx context.Context, attempts int, fn func() error) error {
 		if err = fn(); err == nil || !retryable(err) {
 			return err
 		}
-		if ctx.Err() != nil {
+		if ctx.Err() != nil { // no retry after the deadline
 			break
 		}
 	}
@@ -74,7 +131,7 @@ type firm struct {
 	balance int64
 }
 
-func (s *Service) attempt(ctx context.Context, req *payreq.Request) error {
+func (s *Service) attempt(ctx context.Context, req *payreq.Request, total int64) error {
 	// Everything that needs no database is prepared before the transaction
 	// begins (PG-3).
 	uuids := distinctUUIDs(req)
@@ -83,7 +140,13 @@ func (s *Service) attempt(ctx context.Context, req *payreq.Request) error {
 	if err != nil {
 		return fmt.Errorf("bulkpay: begin: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }() // no-op after Commit
+	defer func() {
+		// Detached: after a timeout or a cancel ctx is dead, and a rollback
+		// on it would only drop the connection. No-op after Commit.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), CommitTimeout)
+		defer cancel()
+		_ = tx.Rollback(rctx)
+	}()
 
 	// One statement locks every firm in id order (PG-4), so two requests that
 	// share firms queue up in the same order and cannot deadlock.
@@ -92,13 +155,13 @@ func (s *Service) attempt(ctx context.Context, req *payreq.Request) error {
 	if err != nil {
 		return fmt.Errorf("bulkpay: lock firms: %w", err)
 	}
+	defer rows.Close()
 	firms := make(map[string]firm, len(uuids))
 	var order []string // uuids by ascending id
 	for rows.Next() {
 		var f firm
 		var uuid string
 		if err := rows.Scan(&f.id, &uuid, &f.balance); err != nil {
-			rows.Close()
 			return fmt.Errorf("bulkpay: scan firm: %w", err)
 		}
 		firms[uuid] = f
@@ -115,12 +178,12 @@ func (s *Service) attempt(ctx context.Context, req *payreq.Request) error {
 		}
 	}
 	payer := firms[req.PayerUUID]
-	if payer.balance < req.TotalCents {
+	if payer.balance < total {
 		return ErrInsufficientFunds
 	}
 	credits := make(map[string]int64, len(uuids))
 	for _, p := range req.Payments {
-		credits[p.PayeeUUID] += p.AmountCents // the sum is at most TotalCents
+		credits[p.PayeeUUID] += p.AmountCents // the sum is at most total, which fits int64
 	}
 	for u, c := range credits {
 		if firms[u].balance > math.MaxInt64-c {
@@ -152,7 +215,7 @@ ORDER BY t.ord`, payer.id, payees, amounts, descs); err != nil {
 	for _, u := range order {
 		ids = append(ids, firms[u].id)
 		if u == req.PayerUUID {
-			deltas = append(deltas, -req.TotalCents)
+			deltas = append(deltas, -total)
 		} else {
 			deltas = append(deltas, credits[u])
 		}
@@ -164,8 +227,16 @@ WHERE f.id = d.id`, ids, deltas); err != nil {
 		return fmt.Errorf("bulkpay: update balances: %w", err)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("bulkpay: commit: %w", err)
+	// Past the deadline the work is abandoned (the deferred rollback runs);
+	// before it, the commit is not interrupted by the deadline or by a
+	// cancelled request.
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ctx.Err()
+	}
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), CommitTimeout)
+	defer cancel()
+	if err := tx.Commit(cctx); err != nil {
+		return fmt.Errorf("bulkpay: %w: %w", errCommit, err)
 	}
 	return nil
 }
