@@ -143,6 +143,21 @@ $1,700.75, Nair $14,050.50.
   written"; the cure is an idempotency key. The README and the architecture
   doc say so. (user)
 
+- `POST /bulk_payments` is refused with `403`, nothing written, when the
+  request carries an `Origin` header that does not match the service's own
+  address. A request with no `Origin` (curl) and the service's own page keep
+  working. (user) "Own address" is the request's `Host` header: the host and
+  port of `Origin` are compared with it, case-insensitively; `Origin: null`
+  and an unparsable `Origin` are refused; the body is
+  `{"error":"cross-origin request refused"}`. No `415` and no configured
+  allow-list, so DNS rebinding is not covered. (lead)
+- The 1000-item limit stays checked after decoding although the security
+  review rates the memory cost MAJOR; pushed as a known finding, the README
+  states the consequence. Decided again by the user; do not raise again.
+  (user)
+- `README.md` is written by the user. The team does not edit it; what it
+  should say after a change is reported to the user as a list. (user)
+
 ### Money and concurrency
 
 - Accepted amount form: one or more digits, optionally a dot and one or two
