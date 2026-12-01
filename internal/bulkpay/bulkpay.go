@@ -80,7 +80,9 @@ func (s *Service) Execute(ctx context.Context, req *payreq.Request) error {
 	err = retry(ctx, MaxAttempts, func() error { return s.attempt(ctx, req, total) })
 	if err != nil && !isDomain(err) && !errors.Is(err, errCommit) &&
 		errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("%w: %v", ErrTimeout, err)
+		// Both stay in the chain: errors.Is matches ErrTimeout and the cause
+		// (context.DeadlineExceeded).
+		return fmt.Errorf("%w: %w", ErrTimeout, err)
 	}
 	return err
 }
@@ -141,8 +143,12 @@ func (s *Service) attempt(ctx context.Context, req *payreq.Request, total int64)
 		return fmt.Errorf("bulkpay: begin: %w", err)
 	}
 	defer func() {
-		// Detached: after a timeout or a cancel ctx is dead, and a rollback
-		// on it would only drop the connection. No-op after Commit.
+		// Detached, so it is a real rollback when ctx ended between
+		// statements. When the deadline hit while a statement was waiting
+		// (usually a lock wait), the driver already cancelled the query and
+		// closed the connection; the server rolls the transaction back and
+		// this call is a no-op. Each such timeout costs one pool connection.
+		// No-op after Commit.
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), CommitTimeout)
 		defer cancel()
 		_ = tx.Rollback(rctx)

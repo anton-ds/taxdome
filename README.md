@@ -47,11 +47,18 @@ and changes nothing.
 | 503 | the request did not finish within 5 seconds (for example a locked row); nothing was written; `{"error":"request timed out"}` |
 | 500 | internal failure; the cause is only in the log |
 
+A `500` that follows a failed or timed-out commit means the **outcome
+unknown**: the payment may or may not have been applied, and a client that
+retries may pay twice. The cure is an idempotency key, which this service does
+not have. `503` still means nothing was written.
+
 Errors are `{"error":"<message>"}`. Details: `docs/architecture.md`.
 
 ## Verify
 
 - `make check`: gofmt, `go vet`, tests that need no external service.
+- `make vuln`: `govulncheck ./...` with the pinned Go toolchain inside
+  Docker; fails when the code reaches a known vulnerability.
 - `make test`: all tests. Needs Docker: it starts a throwaway PostgreSQL
   container on a free local port and removes it afterwards. Extra `go test`
   flags go in `GOTESTFLAGS`, for example

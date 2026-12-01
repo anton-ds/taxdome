@@ -90,19 +90,26 @@ different error is not retried.
 
 `New(pool, deadline)` takes the execution deadline; `main` passes 5 seconds.
 One call to `Execute` (locking, checks, writes, all retry attempts together)
-runs under a context derived from the caller's with that deadline. The 5
-seconds stay below the server's `WriteTimeout` (10 seconds) so the client gets
-its answer. When the deadline expires before the commit starts, the
+runs under a context derived from the caller's with that deadline. The
+server's `WriteTimeout` starts when the request headers have been read, so
+`main` computes it as `ReadTimeout` (10 s) + the deadline (5 s) +
+`CommitTimeout` (2 s) + a 3-second margin, 20 seconds: reading the body, the
+execution and the commit all fit before the client's answer is written. When the deadline expires before the commit starts, the
 transaction is rolled back, nothing is written, and `Execute` returns an error
-matching `bulkpay.ErrTimeout`. There is no retry after the deadline.
+matching `bulkpay.ErrTimeout`; the cause (`context.DeadlineExceeded`) stays in
+the error chain too. There is no retry after the deadline.
 
 The commit is never cut short by the deadline or by a cancelled request: once
 every statement has succeeded, `Commit` runs on a context detached from the
 request (`context.WithoutCancel`) with its own limit of 2 seconds
 (`CommitTimeout`). If the deadline had already expired when the statements
 finished, the transaction is rolled back instead and the result is
-`ErrTimeout`. A failed commit is an internal error, not a timeout. The
-rollback also runs detached, so it is a real rollback and not a dropped
+`ErrTimeout`. A failed commit is an internal error, not a timeout. A
+failed commit leaves the outcome unknown (see the status table). The rollback
+runs detached, and it is a real rollback only when the context ended between
+statements. When the deadline hits while a statement is waiting (the usual
+case, a lock wait), the driver cancels the query and closes the connection and
+the server rolls the transaction back; each such timeout costs one pool
 connection.
 
 Status codes (one mapping function in `httpapi`):
@@ -119,6 +126,11 @@ Status codes (one mapping function in `httpapi`):
 | 422 | a payee balance would pass the `int64` range | `payee balance would exceed the allowed maximum` |
 | 503 | execution deadline expired, nothing written (`bulkpay.ErrTimeout`) | `request timed out` |
 | 500 | anything else, retries exhausted included | `internal error`; the cause is logged only |
+
+A `500` that follows a failed or timed-out commit means the **outcome
+unknown**: the payment may or may not have been applied, and a client that
+retries may pay twice. The cure is an idempotency key, which this service does
+not have. `503` (`request timed out`) still means nothing was written.
 
 Errors are `{"error":"<message>"}`; every response is `application/json`. No
 message reveals a balance.

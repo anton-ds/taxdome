@@ -18,10 +18,16 @@ import (
 	"taxdome/internal/httpapi"
 )
 
-// executionDeadline bounds one bulk payment (all retries together). It must
-// stay below the server's WriteTimeout (10 seconds) so a timed-out request
-// still gets its 503 before the connection's write deadline passes.
-const executionDeadline = 5 * time.Second
+const (
+	// executionDeadline bounds one bulk payment (all retries together).
+	executionDeadline = 5 * time.Second
+	readTimeout       = 10 * time.Second
+	// The server's write timeout starts when the request headers have been
+	// read, so it covers reading the body, the execution deadline and the
+	// commit, plus a margin; otherwise a slow body could leave the client
+	// without an answer for a payment that was applied.
+	writeTimeout = readTimeout + executionDeadline + bulkpay.CommitTimeout + 3*time.Second
+)
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -55,8 +61,8 @@ func run(log *slog.Logger) error {
 		Addr:              cfg.Addr,
 		Handler:           httpapi.New(pool, bulkpay.New(pool, executionDeadline), log),
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second, // above executionDeadline (5 s) plus the 2 s commit
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       60 * time.Second,
 	}
 	errCh := make(chan error, 1)

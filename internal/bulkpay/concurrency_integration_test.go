@@ -278,6 +278,9 @@ func TestExecuteDeadline(t *testing.T) {
 	if !errors.Is(err, ErrTimeout) {
 		t.Fatalf("err = %v, want ErrTimeout", err)
 	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want the cause context.DeadlineExceeded in the chain", err)
+	}
 	if d := time.Since(begin); d > 10*time.Second {
 		t.Errorf("Execute took %v with a 300ms deadline", d)
 	}
