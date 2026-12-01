@@ -16,7 +16,9 @@ between requests, so any number of instances can run against one database.
   through a small `Pinger` interface (so the handler is testable without
   PostgreSQL). Unknown paths and wrong methods are answered by the same JSON
   error writer, so every response is `application/json` and errors are
-  `{"error":"..."}`. Driver errors are logged, never sent to the client. The
+  `{"error":"..."}`. A path that is not in clean form (`//health`,
+  `/health/`) gets the same JSON `404` from a wrapper in front of the mux,
+  which would otherwise answer with its own HTML redirect. Driver errors are logged, never sent to the client. The
   writer marshals before writing the header; a value that cannot be encoded
   becomes a logged generic 500.
 

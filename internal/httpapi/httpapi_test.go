@@ -27,6 +27,9 @@ func TestRoutes(t *testing.T) {
 		{"health ok", "GET", "/health", nil, 200, `{"status":"ok"}`, ""},
 		{"health db down", "GET", "/health", errors.New("dial tcp 10.0.0.1:5432: refused"), 503, `{"error":"service unavailable"}`, ""},
 		{"unknown path", "GET", "/nope", nil, 404, `{"error":"not found"}`, ""},
+		{"double slash", "GET", "//health", nil, 404, `{"error":"not found"}`, ""},
+		{"trailing slash", "GET", "/health/", nil, 404, `{"error":"not found"}`, ""},
+		{"dot segments", "GET", "/health/../x", nil, 404, `{"error":"not found"}`, ""},
 		{"wrong method", "POST", "/health", nil, 405, `{"error":"method not allowed"}`, "GET"},
 	}
 	for _, tt := range tests {

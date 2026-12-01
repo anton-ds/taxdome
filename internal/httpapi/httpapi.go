@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"path"
 	"time"
 )
 
@@ -28,6 +29,8 @@ type errorBody struct {
 type responder struct{ log *slog.Logger }
 
 // New builds the router. Unknown paths and wrong methods get JSON errors too.
+// A path that is not in clean form is answered with a JSON 404 before the mux
+// sees it, because the mux would reply with its own HTML redirect.
 func New(db Pinger, log *slog.Logger) http.Handler {
 	rs := responder{log: log}
 	mux := http.NewServeMux()
@@ -35,7 +38,13 @@ func New(db Pinger, log *slog.Logger) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		rs.writeError(w, http.StatusNotFound, "not found")
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if path.Clean(r.URL.Path) != r.URL.Path {
+			rs.writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func (rs responder) health(db Pinger) http.HandlerFunc {
