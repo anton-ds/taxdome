@@ -16,10 +16,14 @@ between requests, so any number of instances can run against one database.
   database name are required.
 - `internal/db`: builds the connection URL, opens a `pgxpool` pool and applies
   `schema.sql` (embedded).
-- `internal/httpapi`: the router and handlers. `/health` pings the database
+- `internal/httpapi`: the router and handlers: `/health`, `POST /bulk_payments`,
+  `GET /firms`, `GET /payments` and the embedded page on `GET /` (with its
+  CSP computation). `/health` pings the database
   through a small `Pinger` interface (so the handler is testable without
-  PostgreSQL). Unknown paths and wrong methods are answered by the same JSON
-  error writer, so every response is `application/json` and errors are
+  PostgreSQL); the two read endpoints use a `Lister` interface the same way
+  (see "The page and the read endpoints"). Unknown paths and wrong methods
+  are answered by the same JSON error writer, so every response except the
+  page on `GET /` is `application/json` (P-2) and errors are
   `{"error":"..."}`. A path that is not in clean form (`//health`,
   `/health/`) gets the same JSON `404` from a wrapper in front of the mux,
   which would otherwise answer with its own HTML redirect. Driver errors are logged, never sent to the client. The
@@ -140,7 +144,8 @@ A `500` that follows a failed or timed-out commit means the
 retries may pay twice. The cure is an idempotency key, which this service does
 not have. `503` (`request timed out`) still means nothing was written.
 
-Errors are `{"error":"<message>"}`; every response is `application/json`. No
+Errors are `{"error":"<message>"}`; every `POST /bulk_payments` response is
+`application/json`. No
 message reveals a balance.
 
 ## The page and the read endpoints
