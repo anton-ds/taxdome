@@ -127,8 +127,8 @@ Status codes (one mapping function in `httpapi`):
 | 503 | execution deadline expired, nothing written (`bulkpay.ErrTimeout`) | `request timed out` |
 | 500 | anything else, retries exhausted included | `internal error`; the cause is logged only |
 
-A `500` that follows a failed or timed-out commit means the **outcome
-unknown**: the payment may or may not have been applied, and a client that
+A `500` that follows a failed or timed-out commit means the
+**outcome unknown**: the payment may or may not have been applied, and a client that
 retries may pay twice. The cure is an idempotency key, which this service does
 not have. `503` (`request timed out`) still means nothing was written.
 

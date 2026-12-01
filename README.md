@@ -47,8 +47,8 @@ and changes nothing.
 | 503 | the request did not finish within 5 seconds (for example a locked row); nothing was written; `{"error":"request timed out"}` |
 | 500 | internal failure; the cause is only in the log |
 
-A `500` that follows a failed or timed-out commit means the **outcome
-unknown**: the payment may or may not have been applied, and a client that
+A `500` that follows a failed or timed-out commit means the
+**outcome unknown**: the payment may or may not have been applied, and a client that
 retries may pay twice. The cure is an idempotency key, which this service does
 not have. `503` still means nothing was written.
 
