@@ -59,8 +59,10 @@ deadlock, even one that a retry would have hidden.
 - **A payment applied after the client gave up.** A request waiting for a row
   lock could commit after the server had already dropped the connection. The
   client would see a failure, retry, and pay twice. The transaction now has a
-  5-second deadline shorter than the server's write timeout, and the commit is
-  never interrupted halfway.
+  5-second deadline shorter than the server's write timeout. The commit is not
+  cut short by that deadline or by a client disconnect; it has its own
+  2-second limit, and a commit that fails leaves the outcome unknown (see
+  "Possible improvements").
 - **The write timeout also covers reading the body.** With a slow body the
   deadline and the commit no longer fit. The timeout is now computed from its
   parts in code.
@@ -89,7 +91,9 @@ as `TEXT`. The seed `INSERT` from the challenge works unchanged.
 
 ### Where the challenge is silent
 
-1. At most 1000 payments in one request; more is `400`.
+1. At most 1000 payments in one request; more is `400`. This bounds the
+   transaction, not memory: the list is counted after it is decoded (see
+   "Smaller known gaps").
 2. The request body is at most 4 MiB; more is `413`.
 3. A malformed request is `400`: broken JSON, a missing field, an empty
    payment list, a bad amount or uuid.
@@ -140,12 +144,22 @@ as `TEXT`. The seed `INSERT` from the challenge works unchanged.
 
 ### Smaller known gaps
 
-- The 1000-item limit is checked after the whole list is decoded.
+- The 1000-item limit is checked after the whole list is decoded. A 4 MiB
+  body of tiny items can cost on the order of 100 MB before the `400`, so
+  enough parallel requests of that kind can exhaust memory. The security
+  review rated this as major; I left it open on purpose, because the fix is a
+  streaming parser in the most sensitive code and the service has no
+  authentication to begin with.
 - No pool size, `lock_timeout` or `statement_timeout` is set; no rate limiting.
+  The default `pgx` pool is small and shared by payments, reads and
+  `/health`, so it is easy to occupy completely.
 - The read endpoints have no pagination and no deadline of their own.
 - The page can show stale balances when two table reloads overlap.
-- Port 8080 is published on all host interfaces, and `POST /bulk_payments`
-  does not require `Content-Type: application/json`.
+- `POST /bulk_payments` refuses a request whose `Origin` header differs from
+  `Host` with `403`, so a page on another site cannot post a payment through
+  a visitor's browser. This does not cover DNS rebinding or non-browser
+  clients, and `Content-Type: application/json` is not required.
+- Port 8080 is published on all host interfaces.
 - The Go image tag is written in both `Makefile` and `Dockerfile`, and is
   pinned by tag, not by digest.
 - A few test branches are not covered: "deadline expired just before commit",
@@ -159,8 +173,9 @@ Needs Docker with Compose.
 docker compose up --build -d --wait
 ```
 
-The app listens on `http://localhost:8080`. Development database credentials
-default to the values in `.env.example`.
+The app listens on `http://localhost:8080`. Database credentials default to
+the values in `.env.example`. They are for local runs only and must be
+replaced anywhere else.
 
 Stop and delete the data: `docker compose down -v`.
 
@@ -207,6 +222,7 @@ the sample request and a `Send` button, and the 50 most recent payments.
 |---|---|
 | 201 | stored |
 | 400 | malformed request |
+| 403 | `Origin` header present and not equal to `Host` |
 | 405 | method other than `POST` |
 | 413 | body larger than 4 MiB |
 | 422 | payment to oneself, unknown firm, insufficient funds, or a payee balance that would overflow |
@@ -239,7 +255,6 @@ Where to look:
 - `docs/task.md`: the brief, with every decision marked `(user)` or `(lead)`.
 - `docs/tasks/`: one spec and one round-by-round log per task.
 - `.claude/rule-packs/`: the rules the reviewer checks the code against.
-- `docs/ai-logs/`: raw, unedited conversation logs.
 - The commit history: fixes after review are separate commits, nothing is
   amended.
 
@@ -254,7 +269,7 @@ not because this task needs it.
 
 Less than 3h: about 2.5 hours. Roughly half an hour reading the challenge and
 making the first decisions, 1.5 hours of agent runs that produced the code and
-tests (tasks 001 to 008), and half an hour (+/-) of my own work on review, the
+tests (tasks 001 to 009), and half an hour (+/-) of my own work on review, the
 browser check and this README.
 
 **How proud are you of your work?**
