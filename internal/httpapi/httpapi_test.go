@@ -49,3 +49,22 @@ func TestRoutes(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteJSONMarshalFailure(t *testing.T) {
+	var logs strings.Builder
+	rs := responder{log: slog.New(slog.NewTextHandler(&logs, nil))}
+	rec := httptest.NewRecorder()
+	rs.writeJSON(rec, 200, map[string]any{"bad": make(chan int)})
+	if rec.Code != 500 {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("content type = %q", ct)
+	}
+	if got := strings.TrimSpace(rec.Body.String()); got != internalErrorBody {
+		t.Fatalf("body = %q, want %q", got, internalErrorBody)
+	}
+	if !strings.Contains(logs.String(), "encode response") {
+		t.Fatalf("marshal error not logged: %q", logs.String())
+	}
+}

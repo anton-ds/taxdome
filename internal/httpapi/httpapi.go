@@ -16,44 +16,63 @@ type Pinger interface {
 
 const pingTimeout = 2 * time.Second
 
+const internalErrorBody = `{"error":"internal error"}`
+
 type errorBody struct {
 	Error string `json:"error"`
 }
 
+// responder writes every response, so all of them share one content type and
+// one error shape. It holds the logger for failures it cannot report to the
+// client.
+type responder struct{ log *slog.Logger }
+
 // New builds the router. Unknown paths and wrong methods get JSON errors too.
 func New(db Pinger, log *slog.Logger) http.Handler {
+	rs := responder{log: log}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", health(db, log))
+	mux.HandleFunc("/health", rs.health(db))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, "not found")
+		rs.writeError(w, http.StatusNotFound, "not found")
 	})
 	return mux
 }
 
-func health(db Pinger, log *slog.Logger) http.HandlerFunc {
+func (rs responder) health(db Pinger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			rs.writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), pingTimeout)
 		defer cancel()
 		if err := db.Ping(ctx); err != nil {
-			log.Error("health: database ping failed", "err", err)
-			writeError(w, http.StatusServiceUnavailable, "service unavailable")
+			rs.log.Error("health: database ping failed", "err", err)
+			rs.writeError(w, http.StatusServiceUnavailable, "service unavailable")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		rs.writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
 }
 
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, errorBody{Error: msg})
+func (rs responder) writeError(w http.ResponseWriter, status int, msg string) {
+	rs.writeJSON(w, status, errorBody{Error: msg})
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
+// writeJSON marshals before touching the response, so a value that cannot be
+// encoded becomes a generic 500 instead of a truncated body with status 200.
+func (rs responder) writeJSON(w http.ResponseWriter, status int, v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		rs.log.Error("encode response", "err", err)
+		status = http.StatusInternalServerError
+		b = []byte(internalErrorBody)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v) // the client is gone if this fails; nothing to do
+	if _, err := w.Write(append(b, '\n')); err != nil {
+		// Usually the client went away; nothing more can be sent.
+		rs.log.Warn("write response", "err", err)
+	}
 }
