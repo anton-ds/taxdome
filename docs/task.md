@@ -237,6 +237,27 @@ the user's decision._
   in every timeout case.
 - No indexes on `payments` (by decision); a payment history query would need
   them.
+- The page: two overlapping table reloads can leave stale balances on screen;
+  amounts above 2^53 cents are shown rounded; the textarea content is sent
+  as typed with no client-side check.
+- `GET /firms` and `GET /payments` have no deadline of their own and no
+  pagination; JSON responses lack `X-Content-Type-Options: nosniff`.
+- Port 8080 is published on all host interfaces, and `POST /bulk_payments`
+  does not require `Content-Type: application/json`, so a page on another
+  origin can post to `localhost`. Without authentication this is not a new
+  hole, but it should close together with it.
+- Tests: the CSP test computes the expected hashes with the production
+  helpers; the test database helper exists in three copies.
+
+- The sample request shown in the page's textarea and in the README carries
+  the challenge's descriptions: `6250` "Overflow returns, August 2026",
+  `5800.5` "Amended returns, August 2026", `1200.75` "Bookkeeping cleanup, 3
+  clients". (user)
+- The package with the read queries is `internal/query`, renamed from
+  `internal/ledger`: there is no ledger here and the name misled. (rename:
+  user; name: lead)
+- The MINOR findings left open by task 007 are not fixed either; they are in
+  "Possible improvements". (user)
 
 ## Out of scope
 
