@@ -5,9 +5,8 @@ keeps it current. Decisions are marked `(user)` or `(lead)`.
 
 ## What we are building
 
-A solution to the TaxDome technical challenge "Firm Payments"
-(`docs/input/TA_Firm_Payments.pdf`): a web service that accepts bulk payment
-requests from a single firm.
+A solution to the TaxDome technical challenge "Firm Payments": a web service
+that accepts bulk payment requests from a single firm.
 
 Firms on the platform each hold a balance and settle debts with each other
 through it. One request lets a firm pay many firms at once. The service checks
@@ -81,23 +80,11 @@ $1,700.75, Nair $14,050.50.
 
 ## Decisions
 
-- A malformed request is rejected with `400`. (user)
-- A well-formed request refused on its meaning is rejected with `422`:
-  insufficient funds, unknown firm, payment to oneself. (user)
-- Idempotency and authorization are not built; the README lists them as
-  possible improvements, along with others. (user)
+### Schema
+
 - Money columns (`balance_cents`, `amount_cents`) are `BIGINT`, not the
   challenge's `INTEGER`: 32 bits cap a balance near $21.4M. The README states
   this as an assumption. (user)
-- The user gives tasks one at a time; the team keeps no roadmap. (user)
-- Libraries are chosen by the team (the worker records them under Libraries in
-  `conventions`). (user)
-- The service listens on port `8080`, published to the host as `8080`. Compose
-  services are named `app` and `db`. (lead)
-- Errors have the shape `{"error":"<message>"}`; all responses are
-  `application/json`. (lead)
-- `GET /health` checks the database: `200 {"status":"ok"}`, or `503` in the
-  error shape when the database is unreachable. (lead)
 - The challenge's schema (tables, columns, types, names) is the user's
   decision. Nobody changes it without the user's explicit yes. (user)
 - `firms.uuid` is `TEXT` with a unique constraint, as in the challenge. Its
@@ -115,16 +102,26 @@ $1,700.75, Nair $14,050.50.
   the user; do not raise again. (user)
 - No indexes on `payments` and no length or non-empty check on `firms.name`.
   (user)
+
+### API and status codes
+
+- A malformed request is rejected with `400`. (user)
+- A well-formed request refused on its meaning is rejected with `422`:
+  insufficient funds, unknown firm, payment to oneself. (user)
+- Idempotency and authorization are not built; the README lists them as
+  possible improvements, along with others. (user)
+- The service listens on port `8080`, published to the host as `8080`. Compose
+  services are named `app` and `db`. (lead)
+- Errors have the shape `{"error":"<message>"}`; all responses are
+  `application/json`. (lead)
+- `GET /health` checks the database: `200 {"status":"ok"}`, or `503` in the
+  error shape when the database is unreachable. (lead)
 - A firm uuid from a request is validated (format, length) and lower-cased
   before the database: rule P-1 in `conventions`. (user)
 - One request holds at most 1000 payments; more is rejected with `400`. (user)
 - An empty `payments` list is rejected with `400`. (lead)
 - Accepted uuid form: the canonical 36 characters `8-4-4-4-12` of hex digits,
   either case. No braces, `urn:` prefix or hyphen-less form. (lead)
-- Accepted amount form: one or more digits, optionally a dot and one or two
-  digits. `"5."`, `".5"`, signs, exponents and spaces are rejected; leading
-  zeros are accepted. An amount, and the total of a request, must fit a signed
-  64-bit number of cents; otherwise `400`. (lead)
 - `description` is a required string, may be empty, at most 500 Unicode code
   points (as PostgreSQL `char_length` counts), and may not contain U+0000,
   which PostgreSQL `TEXT` cannot store. (lead)
@@ -134,27 +131,33 @@ $1,700.75, Nair $14,050.50.
   goes for a lone surrogate escape such as `"\ud800"` in a string. (lead)
 - Duplicate JSON keys are left as they are (the last one wins); the README
   lists it as known behaviour. (user)
-- The endpoint is `POST /bulk_payments`. It works in one transaction: lock
-  all firms of the request in `id` order, check the balance on the locked
-  rows, insert the payments in one batch, update the balances. An unknown firm
-  and insufficient funds are `422` and nothing is written. (user)
 - The request body is limited in size. (user) The limit is 4 MiB (4194304
   bytes): the largest valid request, 1000 payments with 500-character
   descriptions of 4-byte characters, is about 2.1 MB. A larger body is
   rejected with `413`. (lead)
 - Success is `201` with the body `{"status":"created"}`. (lead)
+- The payment list is not counted while streaming; the 1000-item limit is
+  checked after decoding, under the 4 MiB body limit. Declined by the user; do
+  not raise again. (user)
+- A `500` after a failed commit means "outcome unknown", not "nothing
+  written"; the cure is an idempotency key. The README and the architecture
+  doc say so. (user)
+
+### Money and concurrency
+
+- Accepted amount form: one or more digits, optionally a dot and one or two
+  digits. `"5."`, `".5"`, signs, exponents and spaces are rejected; leading
+  zeros are accepted. An amount, and the total of a request, must fit a signed
+  64-bit number of cents; otherwise `400`. (lead)
+- The endpoint is `POST /bulk_payments`. It works in one transaction: lock
+  all firms of the request in `id` order, check the balance on the locked
+  rows, insert the payments in one batch, update the balances. An unknown firm
+  and insufficient funds are `422` and nothing is written. (user)
 - A credit that would push a payee's balance past the signed 64-bit range is
   rejected with `422` and nothing is written. (lead)
 - The transaction is retried on serialization failure and deadlock (PG-8) at
   most 3 attempts in total; after that the answer is `500` in the error shape.
   (lead)
-- Makefile entry points: `make check` (formatting, vet, tests without external
-  services) and `make test` (all tests, including those needing PostgreSQL).
-  (lead)
-
-- Small decisions about input and formats are made by the lead and marked
-  `(lead)`. The user is asked only about the schema, money, concurrency and
-  departures from the challenge. (user)
 - The payment transaction has a deadline shorter than the server's write
   timeout. (user) It is 5 seconds for the whole of locking, checks and writes,
   retries included. When it expires the transaction is rolled back, nothing is
@@ -165,30 +168,19 @@ $1,700.75, Nair $14,050.50.
 - The use case recomputes the request total from the payments and debits that
   value. (user) A total that overflows or differs from the one the parser
   computed is an internal error (`500`), nothing written. (lead)
-- The payment list is not counted while streaming; the 1000-item limit is
-  checked after decoding, under the 4 MiB body limit. Declined by the user; do
-  not raise again. (user)
 - Concurrency tests run against a real PostgreSQL with many simultaneous
   requests, including opposing transfers A to B and B to A, and fail (not
   log) on a negative balance, a changed sum of balances or a deadlock. (user)
-
 - The server's `WriteTimeout` covers reading the body, the execution deadline
   and the commit. (user) It is computed as `ReadTimeout` (10 s) + deadline
   (5 s) + commit limit (2 s) + a 3-second margin = 20 s. (lead)
-- A `500` after a failed commit means "outcome unknown", not "nothing
-  written"; the cure is an idempotency key. The README and the architecture
-  doc say so. (user)
-- The build image is pinned to the latest patch release of Go 1.26 and
-  `govulncheck` must show no `MaxBytesReader` vulnerability with that
-  toolchain. (user)
-
 - The graceful shutdown limit is derived from the same constants as
   `WriteTimeout`. (user) It equals `WriteTimeout` (20 s), and the `app`
   service gets `stop_grace_period: 25s` so Docker does not kill it first.
   (lead)
-- Work on the payment endpoint ends here. The MINOR findings still open are
-  not fixed; the README lists them among possible improvements (see "Possible
-  improvements" below). (user)
+
+### UI
+
 - A UI: `GET /firms` (`id`, `name`, `uuid`, `balance_cents`), `GET /payments`
   (the last 50), and one static page on `GET /`, no frameworks, served by the
   application. Left panel "Firms" with balances in dollars; right panel "Bulk
@@ -205,6 +197,33 @@ $1,700.75, Nair $14,050.50.
   the display in the browser loses precision, never the stored data. (lead)
 - The page is one HTML document with no external resources and a
   Content-Security-Policy that allows no arbitrary inline script. (lead)
+- The sample request shown in the page's textarea and in the README carries
+  the challenge's descriptions: `6250` "Overflow returns, August 2026",
+  `5800.5` "Amended returns, August 2026", `1200.75` "Bookkeeping cleanup, 3
+  clients". (user)
+
+### Process
+
+- The user gives tasks one at a time; the team keeps no roadmap. (user)
+- Libraries are chosen by the team (the worker records them under Libraries in
+  `conventions`). (user)
+- Makefile entry points: `make check` (formatting, vet, tests without external
+  services) and `make test` (all tests, including those needing PostgreSQL).
+  (lead)
+- Small decisions about input and formats are made by the lead and marked
+  `(lead)`. The user is asked only about the schema, money, concurrency and
+  departures from the challenge. (user)
+- The build image is pinned to the latest patch release of Go 1.26 and
+  `govulncheck` must show no `MaxBytesReader` vulnerability with that
+  toolchain. (user)
+- Work on the payment endpoint ends here. The MINOR findings still open are
+  not fixed; the README lists them among possible improvements (see "Possible
+  improvements" below). (user)
+- The package with the read queries is `internal/query`, renamed from
+  `internal/ledger`: there is no ledger here and the name misled. (rename:
+  user; name: lead)
+- The MINOR findings left open by task 007 are not fixed either; they are in
+  "Possible improvements". (user)
 
 ## Possible improvements
 
@@ -248,16 +267,6 @@ the user's decision._
   hole, but it should close together with it.
 - Tests: the CSP test computes the expected hashes with the production
   helpers; the test database helper exists in three copies.
-
-- The sample request shown in the page's textarea and in the README carries
-  the challenge's descriptions: `6250` "Overflow returns, August 2026",
-  `5800.5` "Amended returns, August 2026", `1200.75` "Bookkeeping cleanup, 3
-  clients". (user)
-- The package with the read queries is `internal/query`, renamed from
-  `internal/ledger`: there is no ledger here and the name misled. (rename:
-  user; name: lead)
-- The MINOR findings left open by task 007 are not fixed either; they are in
-  "Possible improvements". (user)
 
 ## Out of scope
 
