@@ -4,15 +4,15 @@ CREATE TABLE IF NOT EXISTS firms (
     id            INTEGER PRIMARY KEY,
     name          TEXT    NOT NULL,
     balance_cents BIGINT  NOT NULL CHECK (balance_cents >= 0),
-    uuid          UUID    NOT NULL UNIQUE
+    uuid          TEXT    NOT NULL UNIQUE
 );
 
 CREATE TABLE IF NOT EXISTS payments (
-    id             INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id             BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     payer_firm_id  INTEGER     NOT NULL REFERENCES firms (id),
     payee_firm_id  INTEGER     NOT NULL REFERENCES firms (id),
     amount_cents   BIGINT      NOT NULL CHECK (amount_cents > 0),
-    description    TEXT        NOT NULL,
+    description    TEXT        NOT NULL CHECK (char_length(description) <= 500),
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK (payer_firm_id <> payee_firm_id)
 );

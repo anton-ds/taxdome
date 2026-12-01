@@ -29,7 +29,13 @@ between requests, so any number of instances can run against one database.
 transaction that first takes a transaction-level advisory lock, so instances
 starting together apply it one after another and a restart never duplicates
 firms or resets balances. The database container is plain PostgreSQL; the
-schema belongs to the application.
+schema belongs to the application. The schema is not migrated in place: a
+volume created by an older schema must be dropped with `docker compose down -v`.
+
+`firms.uuid` is `TEXT NOT NULL UNIQUE` (its format is validated in code, not in
+the database). `payments.id` is a `BIGINT` identity. `payments.description` is
+`TEXT NOT NULL` with a check of at most 500 characters (`char_length`, not
+bytes).
 
 The constraints (`NOT NULL`, `CHECK`, `UNIQUE`, foreign keys) are the safety
 net for later payment logic; `internal/db/db_integration_test.go` checks them

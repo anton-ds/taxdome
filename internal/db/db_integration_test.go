@@ -116,16 +116,18 @@ func TestSchemaConstraints(t *testing.T) {
 		code string
 	}{
 		{"negative balance", "UPDATE firms SET balance_cents = -1 WHERE id = 1", check},
-		{"null firm name", "INSERT INTO firms (id, name, balance_cents, uuid) VALUES (9, NULL, 0, gen_random_uuid())", notNull},
-		{"null firm balance", "INSERT INTO firms (id, name, balance_cents, uuid) VALUES (9, 'x', NULL, gen_random_uuid())", notNull},
+		{"null firm name", "INSERT INTO firms (id, name, balance_cents, uuid) VALUES (9, NULL, 0, gen_random_uuid()::text)", notNull},
+		{"null firm balance", "INSERT INTO firms (id, name, balance_cents, uuid) VALUES (9, 'x', NULL, gen_random_uuid()::text)", notNull},
 		{"duplicate uuid", "INSERT INTO firms (id, name, balance_cents, uuid) VALUES (9, 'x', 0, '3f1c9a2e-7b4d-4c1e-9a55-2d8e6f0b7c41')", unique},
-		{"duplicate firm id", "INSERT INTO firms (id, name, balance_cents, uuid) VALUES (1, 'x', 0, gen_random_uuid())", unique},
+		{"duplicate firm id", "INSERT INTO firms (id, name, balance_cents, uuid) VALUES (1, 'x', 0, gen_random_uuid()::text)", unique},
 		{"payment to self", "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (1, 1, 100, 'x')", check},
 		{"zero amount", "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (1, 2, 0, 'x')", check},
 		{"negative amount", "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (1, 2, -5, 'x')", check},
 		{"unknown payer", "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (99, 2, 100, 'x')", fk},
 		{"unknown payee", "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (1, 99, 100, 'x')", fk},
 		{"null description", "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (1, 2, 100, NULL)", notNull},
+		{"description of 501 ASCII characters", "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (1, 2, 100, repeat('a', 501))", check},
+		{"description of 501 multi-byte characters", "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (1, 2, 100, repeat('я', 501))", check},
 		{"null amount", "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (1, 2, NULL, 'x')", notNull},
 	}
 	for _, tt := range tests {
@@ -139,10 +141,44 @@ func TestSchemaConstraints(t *testing.T) {
 	}
 
 	// A valid payment is accepted and gets created_at and an id from the database.
-	var id int
+	var id int64
 	var created time.Time
 	err := pool.QueryRow(ctx, "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (1, 2, 100, 'ok') RETURNING id, created_at").Scan(&id, &created)
 	if err != nil || id == 0 || created.IsZero() {
 		t.Fatalf("valid payment: id=%d created=%v err=%v", id, created, err)
+	}
+}
+
+func TestDescriptionLimitCountsCharacters(t *testing.T) {
+	ctx := context.Background()
+	pool := newDB(t)
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	// 500 two-byte characters are 1000 bytes: only a character limit accepts them.
+	for _, c := range []string{"a", "я"} {
+		_, err := pool.Exec(ctx, "INSERT INTO payments (payer_firm_id, payee_firm_id, amount_cents, description) VALUES (1, 2, 100, repeat($1, 500))", c)
+		if err != nil {
+			t.Fatalf("500 x %q: %v", c, err)
+		}
+	}
+}
+
+func TestColumnTypes(t *testing.T) {
+	ctx := context.Background()
+	pool := newDB(t)
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct{ table, column, want string }{
+		{"firms", "uuid", "text"},
+		{"payments", "id", "bigint"},
+	}
+	for _, tt := range tests {
+		var got string
+		err := pool.QueryRow(ctx, "SELECT data_type FROM information_schema.columns WHERE table_name = $1 AND column_name = $2", tt.table, tt.column).Scan(&got)
+		if err != nil || got != tt.want {
+			t.Fatalf("%s.%s = %q (err %v), want %q", tt.table, tt.column, got, err, tt.want)
+		}
 	}
 }

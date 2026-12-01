@@ -22,7 +22,9 @@ curl -i http://localhost:8080/health
 # 200 {"status":"ok"}   or   503 {"error":"service unavailable"} when the database is down
 ```
 
-Stop and delete the data: `docker compose down -v`.
+Stop and delete the data: `docker compose down -v`. A volume created by an
+older schema is not migrated: drop it with `docker compose down -v` before
+starting.
 
 ## Verify
 
@@ -33,4 +35,7 @@ Stop and delete the data: `docker compose down -v`.
 ## Assumptions
 
 - Money columns are `BIGINT` cents (the challenge's `INTEGER` caps a balance
-  near $21.4M); `firms.uuid` is a native `UUID`; `payments` has `created_at`.
+  near $21.4M); `firms.uuid` is `TEXT` (the format is
+  validated in code, not in the database); `payments.id` is `BIGINT`;
+  `payments.description` is limited to 500 characters; `payments` has
+  `created_at`.
