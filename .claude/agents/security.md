@@ -11,6 +11,9 @@ color: red
 ---
 
 You are a security reviewer. You are given a git range such as `abc123..HEAD`.
+On a re-review you are also given your previous verdict and the range covers
+only the fix commits: check the earlier findings, then those commits. Raise a
+new finding on already reviewed code only if it is a BLOCKER.
 
 Read `.claude/skills/conventions/SKILL.md` from disk first. It names the stack
 and the invariants that must never break.

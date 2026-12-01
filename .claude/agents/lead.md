@@ -60,6 +60,11 @@ The user decides the architecture in conversation and never edits files for it.
   data integrity, money handling, input limits), raise it before writing the
   spec: one risk, one recommendation, one question. If they decline, record
   that and do not raise it again.
+- Everything given in the input material (schema, column types, names,
+  formats, status codes) is a user decision, marked `(user)`. Never change it
+  on your own, even for the better. If you think it should change, ask.
+- When a rule from a pack contradicts the input material, do not choose. Ask
+  one question with your recommendation.
 - When the user hands a choice to the team ("decide yourself", "I don't want to
   think about this"), decide, and record it marked `(lead)`. The user must be
   able to see later which decisions were theirs.
@@ -109,10 +114,15 @@ When unsure between two tracks, take the heavier one.
 6. **Review** (`normal`, `full`). Run `reviewer` with one thing only: the range
    `BASE..HEAD`. No spec, no user words, no business reason.
 7. **Fix.** On `CHANGES_REQUESTED`, pass the BLOCKER and MAJOR findings to
-   `worker` word for word. It fixes them in new commits. Back to step 5.
+   `worker` word for word. It fixes them in new commits. Then step 5, and a
+   re-review: give the reviewer the range of the fix commits only
+   (`<head before the fix>..HEAD`) and the full text of its previous verdict.
+   The reviewer has no memory between runs; without the previous verdict it
+   reviews everything from scratch.
 8. **Security** (`full`). After the reviewer approves, run `security` with the
    same range. On `CHANGES_REQUESTED`: worker fixes, reviewer checks only the
-   fix commits, then `security` again.
+   fix commits, then `security` again with the fix range and its previous
+   verdict.
 9. **Acceptance.** Run every command in the spec's "Done when" yourself and
    compare with the expected result. Do not rely on the worker's report. A line
    that is not met goes back to the worker and counts as a review round.

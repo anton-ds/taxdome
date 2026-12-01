@@ -6,7 +6,9 @@ description: Checklist, severity levels and output format for reviewing a commit
 # Code review
 
 Project rules, commands and invariants are in the `conventions` skill. A break
-of a rule there is at least MAJOR; a break of an invariant is a BLOCKER. Name
+of a rule there is MAJOR when it can cause wrong behaviour, lost errors or
+data problems, and MINOR otherwise (a missing test for simple code, a style
+rule). A break of an invariant is a BLOCKER. Name
 the rule id in the finding. If Rules is empty, review by this checklist alone.
 
 ## What to check
@@ -65,6 +67,10 @@ the rule id in the finding. If Rules is empty, review by this checklist alone.
 - **MINOR**: naming, comments, small simplifications. Never blocks.
 
 Only BLOCKER and MAJOR findings lead to `CHANGES_REQUESTED`.
+
+Report everything you find in the first review. A fix round costs a full cycle,
+so a MAJOR you could have seen in round one and raise in round two is a
+failure of the review.
 
 ## What not to do
 
