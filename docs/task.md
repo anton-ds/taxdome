@@ -114,3 +114,5 @@ $1,700.75, Nair $14,050.50.
 ## Status
 
 _One line per finished task: number, title, track._
+
+- 001: Project skeleton (compose, schema, seed, `GET /health`, Makefile), `full`.
