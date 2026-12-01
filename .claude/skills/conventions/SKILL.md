@@ -69,6 +69,8 @@ _Directories and what each is responsible for. Written by the worker._
 - `internal/db/`: pool, embedded idempotent `schema.sql` (schema and seed),
   `Migrate`; integration tests behind the `integration` build tag.
 - `internal/httpapi/`: router and handlers.
+- `internal/payreq/`: pure parsing and validation of a bulk payment request
+  body (no HTTP, no database).
 - `Dockerfile`, `docker-compose.yml`, `.env.example`: the containerised system.
 - Details: `docs/architecture.md`.
 

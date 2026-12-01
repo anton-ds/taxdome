@@ -21,6 +21,20 @@ between requests, so any number of instances can run against one database.
   which would otherwise answer with its own HTML redirect. Driver errors are logged, never sent to the client. The
   writer marshals before writing the header; a value that cannot be encoded
   becomes a logged generic 500.
+- `internal/payreq`: pure logic, no HTTP and no database. `Parse(body)` turns
+  the raw JSON of a bulk payment request into a `Request` (payer uuid and payee
+  uuids in lower case, amounts as `int64` cents, descriptions unchanged, total
+  in cents) or an `*Error`. Amounts are parsed by hand from decimal strings
+  with overflow checks on each amount and on the total. Every error message
+  names the field (for a payment, its zero-based index, such as
+  `payments[2].amount`) and never echoes the description. There are two
+  kinds, told apart with `errors.Is`: `ErrMalformed` (bad JSON, missing or
+  wrongly typed field, bad uuid or amount, too many or no payments, bad
+  description, overflow) and `ErrUnprocessable` (a payee equal to the payer).
+  The whole request is checked for malformed input first, so a self-payment is
+  reported only for an otherwise well-formed request. Mapping the kinds to
+  `400` and `422`, the body size limit and all database checks belong to the
+  handler and use case that call it.
 
 ## Schema and seed
 

@@ -79,7 +79,7 @@ func TestSelfPayment(t *testing.T) {
 	}{
 		{"same case", body(q(payer), pay(q("1"), q(lopez), q("")), pay(q("1"), q(payer), q(""))), "unprocessable", "payments[1].payee_firm_uuid"},
 		{"payee upper", body(q(payer), pay(q("1"), q(strings.ToUpper(payer)), q(""))), "unprocessable", "payments[0]"},
-		{"malformed wins", body(q(payer), pay(q("1"), q(payer), q("")), pay(q(`"0"`[1:2]), q(lopez), q(""))), "malformed", "payments[1].amount"},
+		{"malformed wins", body(q(payer), pay(q("1"), q(payer), q("")), pay(q("0"), q(lopez), q(""))), "malformed", "payments[1].amount"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
