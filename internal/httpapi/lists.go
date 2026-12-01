@@ -4,13 +4,13 @@ import (
 	"context"
 	"net/http"
 
-	"taxdome/internal/ledger"
+	"taxdome/internal/query"
 )
 
 // Lister reads the data shown by GET /firms and GET /payments.
 type Lister interface {
-	Firms(ctx context.Context) ([]ledger.Firm, error)
-	Payments(ctx context.Context) ([]ledger.Payment, error)
+	Firms(ctx context.Context) ([]query.Firm, error)
+	Payments(ctx context.Context) ([]query.Payment, error)
 }
 
 func (rs responder) firms(l Lister) http.HandlerFunc {

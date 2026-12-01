@@ -29,7 +29,7 @@ between requests, so any number of instances can run against one database.
   which would otherwise answer with its own HTML redirect. Driver errors are logged, never sent to the client. The
   writer marshals before writing the header; a value that cannot be encoded
   becomes a logged generic 500.
-- `internal/ledger`: the read queries behind `GET /firms` (all firms by `id`)
+- `internal/query`: the read queries behind `GET /firms` (all firms by `id`)
   and `GET /payments` (`ORDER BY id DESC LIMIT 50`). One statement each, no
   transaction, parameters only; an empty result is an empty slice, so it
   encodes as `[]`. `httpapi` reaches it through its `Lister` interface.

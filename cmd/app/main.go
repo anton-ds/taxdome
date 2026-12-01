@@ -16,7 +16,7 @@ import (
 	"taxdome/internal/config"
 	"taxdome/internal/db"
 	"taxdome/internal/httpapi"
-	"taxdome/internal/ledger"
+	"taxdome/internal/query"
 )
 
 const (
@@ -65,7 +65,7 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(pool, bulkpay.New(pool, executionDeadline), ledger.New(pool), log),
+		Handler:           httpapi.New(pool, bulkpay.New(pool, executionDeadline), query.New(pool), log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,

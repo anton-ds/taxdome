@@ -1,7 +1,7 @@
-// Package ledger holds the read queries behind GET /firms and GET /payments.
+// Package query holds the read queries behind GET /firms and GET /payments.
 // They need no transaction: each is one statement, and the page is a view, not
 // a basis for decisions (money checks happen under locks in bulkpay).
-package ledger
+package query
 
 import (
 	"context"
@@ -42,19 +42,19 @@ func New(pool *pgxpool.Pool) *Reader { return &Reader{pool: pool} }
 func (r *Reader) Firms(ctx context.Context) ([]Firm, error) {
 	rows, err := r.pool.Query(ctx, `SELECT id, name, uuid, balance_cents FROM firms ORDER BY id`)
 	if err != nil {
-		return nil, fmt.Errorf("ledger: query firms: %w", err)
+		return nil, fmt.Errorf("query: query firms: %w", err)
 	}
 	defer rows.Close()
 	firms := []Firm{}
 	for rows.Next() {
 		var f Firm
 		if err := rows.Scan(&f.ID, &f.Name, &f.UUID, &f.BalanceCents); err != nil {
-			return nil, fmt.Errorf("ledger: scan firm: %w", err)
+			return nil, fmt.Errorf("query: scan firm: %w", err)
 		}
 		firms = append(firms, f)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("ledger: read firms: %w", err)
+		return nil, fmt.Errorf("query: read firms: %w", err)
 	}
 	return firms, nil
 }
@@ -65,20 +65,20 @@ func (r *Reader) Payments(ctx context.Context) ([]Payment, error) {
 	rows, err := r.pool.Query(ctx, `SELECT id, payer_firm_id, payee_firm_id, amount_cents, description, created_at
 FROM payments ORDER BY id DESC LIMIT $1`, RecentPaymentsLimit)
 	if err != nil {
-		return nil, fmt.Errorf("ledger: query payments: %w", err)
+		return nil, fmt.Errorf("query: query payments: %w", err)
 	}
 	defer rows.Close()
 	payments := []Payment{}
 	for rows.Next() {
 		var p Payment
 		if err := rows.Scan(&p.ID, &p.PayerFirmID, &p.PayeeFirmID, &p.AmountCents, &p.Description, &p.CreatedAt); err != nil {
-			return nil, fmt.Errorf("ledger: scan payment: %w", err)
+			return nil, fmt.Errorf("query: scan payment: %w", err)
 		}
 		p.CreatedAt = p.CreatedAt.UTC()
 		payments = append(payments, p)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("ledger: read payments: %w", err)
+		return nil, fmt.Errorf("query: read payments: %w", err)
 	}
 	return payments, nil
 }

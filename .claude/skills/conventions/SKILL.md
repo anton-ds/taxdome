@@ -79,7 +79,7 @@ _Directories and what each is responsible for. Written by the worker._
 - `internal/httpapi/`: router and handlers (`/health`, `POST /bulk_payments`,
   `GET /firms`, `GET /payments`) and the embedded page `index.html` served on
   `GET /`.
-- `internal/ledger/`: read queries for `GET /firms` and `GET /payments`;
+- `internal/query/`: read queries for `GET /firms` and `GET /payments`;
   integration tests behind the `integration` build tag.
 - `internal/bulkpay/`: the use case that executes a validated request in one
   PostgreSQL transaction (locking, checks, batch insert, balance update,

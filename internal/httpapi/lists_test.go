@@ -9,17 +9,17 @@ import (
 	"testing"
 	"time"
 
-	"taxdome/internal/ledger"
+	"taxdome/internal/query"
 )
 
 type fakeLister struct {
-	firms    []ledger.Firm
-	payments []ledger.Payment
+	firms    []query.Firm
+	payments []query.Payment
 	err      error
 }
 
-func (f *fakeLister) Firms(context.Context) ([]ledger.Firm, error)       { return f.firms, f.err }
-func (f *fakeLister) Payments(context.Context) ([]ledger.Payment, error) { return f.payments, f.err }
+func (f *fakeLister) Firms(context.Context) ([]query.Firm, error)       { return f.firms, f.err }
+func (f *fakeLister) Payments(context.Context) ([]query.Payment, error) { return f.payments, f.err }
 
 func serve(t *testing.T, l Lister, method, path string) (*httptest.ResponseRecorder, string) {
 	t.Helper()
@@ -33,8 +33,8 @@ func serve(t *testing.T, l Lister, method, path string) (*httptest.ResponseRecor
 func TestListEndpoints(t *testing.T) {
 	at := time.Date(2026, 12, 1, 0, 15, 30, 0, time.UTC)
 	l := &fakeLister{
-		firms:    []ledger.Firm{{ID: 1, Name: "Pinecrest", UUID: "u1", BalanceCents: 5000000}},
-		payments: []ledger.Payment{{ID: 9, PayerFirmID: 1, PayeeFirmID: 2, AmountCents: 120075, Description: "d", CreatedAt: at}},
+		firms:    []query.Firm{{ID: 1, Name: "Pinecrest", UUID: "u1", BalanceCents: 5000000}},
+		payments: []query.Payment{{ID: 9, PayerFirmID: 1, PayeeFirmID: 2, AmountCents: 120075, Description: "d", CreatedAt: at}},
 	}
 	tests := []struct {
 		name, path, want string
@@ -43,8 +43,8 @@ func TestListEndpoints(t *testing.T) {
 		{"firms", "/firms", `{"firms":[{"id":1,"name":"Pinecrest","uuid":"u1","balance_cents":5000000}]}`, l},
 		{"payments", "/payments",
 			`{"payments":[{"id":9,"payer_firm_id":1,"payee_firm_id":2,"amount_cents":120075,"description":"d","created_at":"2026-12-01T00:15:30Z"}]}`, l},
-		{"payments empty", "/payments", `{"payments":[]}`, &fakeLister{payments: []ledger.Payment{}}},
-		{"firms empty", "/firms", `{"firms":[]}`, &fakeLister{firms: []ledger.Firm{}}},
+		{"payments empty", "/payments", `{"payments":[]}`, &fakeLister{payments: []query.Payment{}}},
+		{"firms empty", "/firms", `{"firms":[]}`, &fakeLister{firms: []query.Firm{}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
