@@ -64,6 +64,11 @@ type Payment struct {
 // unprocessable input, so a self-payment is reported only for a request that
 // is otherwise well formed.
 func Parse(body []byte) (*Request, error) {
+	// encoding/json would replace invalid bytes with U+FFFD, silently changing
+	// what the client sent.
+	if !utf8.Valid(body) {
+		return nil, malformed("body must be valid UTF-8")
+	}
 	// Valid rejects bad JSON and anything after the first value.
 	if !json.Valid(body) {
 		return nil, malformed("body must be a single JSON object")
@@ -178,7 +183,57 @@ func stringField(obj map[string]json.RawMessage, key, name string) (string, erro
 	if raw[0] != '"' || json.Unmarshal(raw, &s) != nil {
 		return "", malformed("%s must be a string", name)
 	}
+	// Unmarshal turns a lone surrogate escape into U+FFFD; look at the raw
+	// text to tell it from a real U+FFFD.
+	if hasLoneSurrogate(raw) {
+		return "", malformed("%s must not contain an unpaired surrogate escape", name)
+	}
 	return s, nil
+}
+
+// hasLoneSurrogate reports whether the JSON string token raw holds a \uD800 to
+// \uDFFF escape that is not part of a high-then-low pair. raw is already
+// known to be a valid JSON string, so every backslash starts a valid escape.
+func hasLoneSurrogate(raw []byte) bool {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '\\' {
+			continue
+		}
+		if raw[i+1] != 'u' {
+			i++ // skip the escaped character, so `\\u` is not read as an escape
+			continue
+		}
+		r := hex4(raw[i+2 : i+6])
+		i += 5
+		switch {
+		case r >= 0xD800 && r <= 0xDBFF:
+			if i+6 < len(raw) && raw[i+1] == '\\' && raw[i+2] == 'u' {
+				if lo := hex4(raw[i+3 : i+7]); lo >= 0xDC00 && lo <= 0xDFFF {
+					i += 6
+					continue
+				}
+			}
+			return true
+		case r >= 0xDC00 && r <= 0xDFFF:
+			return true
+		}
+	}
+	return false
+}
+
+func hex4(b []byte) int {
+	n := 0
+	for _, c := range b {
+		switch {
+		case c >= '0' && c <= '9':
+			n = n<<4 | int(c-'0')
+		case c >= 'a' && c <= 'f':
+			n = n<<4 | int(c-'a'+10)
+		default:
+			n = n<<4 | int(c-'A'+10)
+		}
+	}
+	return n
 }
 
 func uuidField(obj map[string]json.RawMessage, key, name string) (string, error) {

@@ -315,3 +315,72 @@ func TestErrorKindsAreExclusive(t *testing.T) {
 		t.Fatal("errors.As to *Error failed")
 	}
 }
+
+func TestInvalidUTF8(t *testing.T) {
+	valid := body(q(payer), pay(q("1"), q(lopez), q("d")))
+	tests := []struct{ name, in string }{
+		{"lone 0xff", "\xff"},
+		{"0xff in description", body(q(payer), pay(q("1"), q(lopez), "\"a\xffb\""))},
+		{"truncated sequence in description", body(q(payer), pay(q("1"), q(lopez), "\"a\xe2\x82\""))},
+		{"overlong encoding", body(q(payer), pay(q("1"), q(lopez), "\"\xc0\xaf\""))},
+		{"encoded surrogate", body(q(payer), pay(q("1"), q(lopez), "\"\xed\xa0\x80\""))},
+		{"invalid byte in unknown field", strings.Replace(valid, `{"payer`, "{\"x\":\"\xff\",\"payer", 1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse([]byte(tt.in))
+			if kindOf(err) != "malformed" {
+				t.Fatalf("kind = %s (%v), want malformed", kindOf(err), err)
+			}
+		})
+	}
+}
+
+func TestLoneSurrogateEscape(t *testing.T) {
+	bad := []string{
+		`\ud800`, `\udbff`, `\udc00`, `\udfff`, `\uD800`, `a\ud800b`,
+		`\ud800\ud800`, `\udc00\ud800`, `\ud800A`, `\ud800\n`, `\ud800\\ude00`,
+		`😀\ud83d`, `\ude00\ud83d`,
+	}
+	for _, s := range bad {
+		t.Run(s, func(t *testing.T) {
+			_, err := Parse([]byte(body(q(payer), pay(q("1"), q(lopez), q(s)))))
+			if kindOf(err) != "malformed" || !strings.Contains(err.Error(), "payments[0].description") {
+				t.Fatalf("description: %v", err)
+			}
+			_, err = Parse([]byte(body(q(payer), pay(q(s), q(lopez), q("")))))
+			if kindOf(err) != "malformed" || !strings.Contains(err.Error(), "payments[0].amount") {
+				t.Fatalf("amount: %v", err)
+			}
+			_, err = Parse([]byte(body(q(payer), pay(q("1"), q(s), q("")))))
+			if kindOf(err) != "malformed" || !strings.Contains(err.Error(), "payments[0].payee_firm_uuid") {
+				t.Fatalf("payee: %v", err)
+			}
+			_, err = Parse([]byte(body(q(s), pay(q("1"), q(lopez), q("")))))
+			if kindOf(err) != "malformed" || !strings.Contains(err.Error(), "payer_firm_uuid") {
+				t.Fatalf("payer: %v", err)
+			}
+		})
+	}
+}
+
+func TestReplacementCharacterKept(t *testing.T) {
+	tests := []struct{ name, lit, want string }{
+		{"raw U+FFFD", "\"a�b\"", "a�b"},
+		{"escaped U+FFFD", `"a�b"`, "a�b"},
+		{"escaped upper-case", `"�"`, "�"},
+		{"valid pair", `"😀"`, "😀"},
+		{"escaped backslash then u", `"\\ud800"`, `\ud800`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := Parse([]byte(body(q(payer), pay(q("1"), q(lopez), tt.lit))))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := req.Payments[0].Description; got != tt.want {
+				t.Fatalf("description = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

@@ -31,6 +31,10 @@ between requests, so any number of instances can run against one database.
   kinds, told apart with `errors.Is`: `ErrMalformed` (bad JSON, missing or
   wrongly typed field, bad uuid or amount, too many or no payments, bad
   description, overflow) and `ErrUnprocessable` (a payee equal to the payer).
+  A body that is not valid UTF-8, and a string holding a lone surrogate
+  escape such as `"\ud800"`, are malformed (`encoding/json` would turn both
+  into U+FFFD); a real U+FFFD, raw or escaped, is kept. Duplicate JSON keys are
+  not detected: the last one wins.
   The whole request is checked for malformed input first, so a self-payment is
   reported only for an otherwise well-formed request. Mapping the kinds to
   `400` and `422`, the body size limit and all database checks belong to the
