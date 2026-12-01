@@ -35,7 +35,7 @@ starting.
 ## Assumptions
 
 - Money columns are `BIGINT` cents (the challenge's `INTEGER` caps a balance
-  near $21.4M); `firms.uuid` is `TEXT` (the format is
-  validated in code, not in the database); `payments.id` is `BIGINT`;
+  near $21.4M); `firms.uuid` is `TEXT` (the database does not check
+  its format and no code validates it yet; the only writer is the seed); `payments.id` is `BIGINT`;
   `payments.description` is limited to 500 characters; `payments` has
   `created_at`.

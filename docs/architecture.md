@@ -32,8 +32,8 @@ firms or resets balances. The database container is plain PostgreSQL; the
 schema belongs to the application. The schema is not migrated in place: a
 volume created by an older schema must be dropped with `docker compose down -v`.
 
-`firms.uuid` is `TEXT NOT NULL UNIQUE` (its format is validated in code, not in
-the database). `payments.id` is a `BIGINT` identity. `payments.description` is
+`firms.uuid` is `TEXT NOT NULL UNIQUE` (the database does not check its format and no code
+validates it yet; the only writer is the seed in `schema.sql`). `payments.id` is a `BIGINT` identity. `payments.description` is
 `TEXT NOT NULL` with a check of at most 500 characters (`char_length`, not
 bytes).
 
