@@ -98,10 +98,19 @@ $1,700.75, Nair $14,050.50.
   `application/json`. (lead)
 - `GET /health` checks the database: `200 {"status":"ok"}`, or `503` in the
   error shape when the database is unreachable. (lead)
-- `firms.uuid` is a native `UUID` column with a unique constraint, not `TEXT`:
-  the database rejects malformed identifiers. (lead)
-- `payments` gets a `created_at` column beyond the challenge's schema, as M-7
-  requires the time of every movement. (lead)
+- The challenge's schema (tables, columns, types, names) is the user's
+  decision. Nobody changes it without the user's explicit yes. (user)
+- `firms.uuid` is `TEXT` with a unique constraint, as in the challenge. Its
+  format is validated in code, not by the column type. (user; replaces the
+  lead's earlier native `UUID` column)
+- `payments.id` is `BIGINT`, not the challenge's `INTEGER`. (user)
+- `description` is at most 500 characters, enforced both by the schema and by
+  request validation. (user)
+- `payments` keeps a `created_at` column beyond the challenge's schema (M-7
+  needs the time of every movement). The README states it as an assumption.
+  (user)
+- The schema is not migrated in place: nothing is released yet, so a database
+  created by an older schema is dropped with `docker compose down -v`. (lead)
 - Makefile entry points: `make check` (formatting, vet, tests without external
   services) and `make test` (all tests, including those needing PostgreSQL).
   (lead)
