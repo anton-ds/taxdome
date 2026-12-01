@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"taxdome/internal/bulkpay"
 	"taxdome/internal/config"
 	"taxdome/internal/db"
 	"taxdome/internal/httpapi"
@@ -47,7 +48,7 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(pool, log),
+		Handler:           httpapi.New(pool, bulkpay.New(pool), log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

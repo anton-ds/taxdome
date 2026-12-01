@@ -21,6 +21,8 @@ between requests, so any number of instances can run against one database.
   which would otherwise answer with its own HTML redirect. Driver errors are logged, never sent to the client. The
   writer marshals before writing the header; a value that cannot be encoded
   becomes a logged generic 500.
+- `internal/bulkpay`: the use case behind `POST /bulk_payments`; see "A bulk
+  payment request" below.
 - `internal/payreq`: pure logic, no HTTP and no database. `Parse(body)` turns
   the raw JSON of a bulk payment request into a `Request` (payer uuid and payee
   uuids in lower case, amounts as `int64` cents, descriptions unchanged, total
@@ -40,6 +42,61 @@ between requests, so any number of instances can run against one database.
   `400` and `422`, the body size limit and all database checks belong to the
   handler and use case that call it.
 
+## A bulk payment request
+
+`POST /bulk_payments` travels through three layers:
+
+1. `httpapi` (thin handler): checks the method, reads at most 4194304 bytes
+   (`http.MaxBytesReader`), calls `payreq.Parse`, then `Payer.Execute`, and
+   writes the result. The `Payer` interface is declared there so handler tests
+   need no database.
+2. `payreq.Parse`: pure validation (see above), no database.
+3. `bulkpay.Service.Execute`: one transaction, retried as a whole.
+   1. `SELECT id, uuid, balance_cents FROM firms WHERE uuid = ANY($1) ORDER BY
+      id FOR UPDATE` locks the payer and every payee (each once) in one
+      statement.
+   2. A uuid of the request with no row: unknown firm (the first one in
+      request order, payer first).
+   3. On the locked values: payer balance below the total is insufficient
+      funds; a payee balance that plus its credits would pass the `int64`
+      range is balance overflow. Both roll back.
+   4. One `INSERT ... SELECT FROM unnest(...) WITH ORDINALITY ... ORDER BY ord`
+      writes all payments in request order.
+   5. One `UPDATE firms ... FROM unnest(ids, deltas)` moves the money: the
+      payer by `-total`, each payee by the sum of its payments.
+   6. Commit.
+
+   Arrays are passed as parameters; no SQL is built from request data. Parsing
+   and building the arrays happen before `Begin`.
+
+Why this locking order: two requests that touch the same firms, even in
+opposite payer and payee roles, all take their row locks in ascending `id`
+order inside the one locking statement, so they queue behind each other and
+cannot deadlock. The balance is checked only after the lock, on the value the
+lock returned, so two requests of one payer cannot both spend the same money.
+No in-process state takes part in correctness: any instance can serve any
+request. The default isolation level (read committed) is enough because every
+row a decision depends on is locked first. If the transaction still fails
+with `40001` or `40P01`, it is run again, at most 3 attempts in total; a
+different error is not retried.
+
+Status codes (one mapping function in `httpapi`):
+
+| Status | When | Body message |
+|---|---|---|
+| 201 | all payments stored | `{"status":"created"}` |
+| 400 | malformed body or field (`payreq.ErrMalformed`) | the message from `payreq` |
+| 405 | method other than `POST` | `method not allowed` (with `Allow: POST`) |
+| 413 | body larger than 4194304 bytes | `request body too large` |
+| 422 | payment to oneself (`payreq.ErrUnprocessable`) | `a firm cannot pay itself` |
+| 422 | a uuid matches no firm | `unknown firm: <uuid>` |
+| 422 | payer balance below the total | `insufficient funds` |
+| 422 | a payee balance would pass the `int64` range | `payee balance would exceed the allowed maximum` |
+| 500 | anything else, retries exhausted included | `internal error`; the cause is logged only |
+
+Errors are `{"error":"<message>"}`; every response is `application/json`. No
+message reveals a balance.
+
 ## Schema and seed
 
 `internal/db/schema.sql` is idempotent (`CREATE TABLE IF NOT EXISTS`, seed with
@@ -50,13 +107,14 @@ firms or resets balances. The database container is plain PostgreSQL; the
 schema belongs to the application. The schema is not migrated in place: a
 volume created by an older schema must be dropped with `docker compose down -v`.
 
-`firms.uuid` is `TEXT NOT NULL UNIQUE` (the database does not check its format and no code
-validates it yet; the only writer is the seed in `schema.sql`). `payments.id` is a `BIGINT` identity. `payments.description` is
+`firms.uuid` is `TEXT NOT NULL UNIQUE` (the database does not check its format;
+`payreq` validates and lower-cases the uuids of a request, and the only writer
+of the column is the seed in `schema.sql`). `payments.id` is a `BIGINT` identity. `payments.description` is
 `TEXT NOT NULL` with a check of at most 500 characters (`char_length`, not
 bytes).
 
 The constraints (`NOT NULL`, `CHECK`, `UNIQUE`, foreign keys) are the safety
-net for later payment logic; `internal/db/db_integration_test.go` checks them
+net for the payment logic; `internal/db/db_integration_test.go` checks them
 against a real PostgreSQL.
 
 ## Containers
@@ -71,4 +129,9 @@ host port 8080).
 
 Pure tests run with plain `go test`. Tests that need PostgreSQL carry the
 `integration` build tag and read `TEST_DATABASE_URL`; each test creates its own
-empty database on that server. `make test` provides the server.
+empty database on that server. `make test` provides the server. The `bulkpay`
+integration tests cover the sample request, rejections that must leave the
+data unchanged, and concurrent requests from several pools (separate
+connections, as separate instances would have) that assert invariants: no
+negative balance, a constant sum, each balance equal to its start plus the
+rows of `payments`, and no more accepted requests than the payer can afford.

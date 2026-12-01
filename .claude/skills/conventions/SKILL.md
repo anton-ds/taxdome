@@ -68,7 +68,10 @@ _Directories and what each is responsible for. Written by the worker._
 - `internal/config/`: environment configuration.
 - `internal/db/`: pool, embedded idempotent `schema.sql` (schema and seed),
   `Migrate`; integration tests behind the `integration` build tag.
-- `internal/httpapi/`: router and handlers.
+- `internal/httpapi/`: router and handlers (`/health`, `POST /bulk_payments`).
+- `internal/bulkpay/`: the use case that executes a validated request in one
+  PostgreSQL transaction (locking, checks, batch insert, balance update,
+  retry); integration tests behind the `integration` build tag.
 - `internal/payreq/`: pure parsing and validation of a bulk payment request
   body (no HTTP, no database).
 - `Dockerfile`, `docker-compose.yml`, `.env.example`: the containerised system.

@@ -4,16 +4,29 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"path"
 	"time"
+
+	"taxdome/internal/bulkpay"
+	"taxdome/internal/payreq"
 )
 
 // Pinger reports whether the database is reachable.
 type Pinger interface {
 	Ping(ctx context.Context) error
 }
+
+// Payer executes a validated bulk payment request.
+type Payer interface {
+	Execute(ctx context.Context, req *payreq.Request) error
+}
+
+// MaxBodyBytes is the largest accepted request body (4 MiB).
+const MaxBodyBytes = 4194304
 
 const pingTimeout = 2 * time.Second
 
@@ -31,10 +44,11 @@ type responder struct{ log *slog.Logger }
 // New builds the router. Unknown paths and wrong methods get JSON errors too.
 // A path that is not in clean form is answered with a JSON 404 before the mux
 // sees it, because the mux would reply with its own HTML redirect.
-func New(db Pinger, log *slog.Logger) http.Handler {
+func New(db Pinger, pay Payer, log *slog.Logger) http.Handler {
 	rs := responder{log: log}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", rs.health(db))
+	mux.HandleFunc("/bulk_payments", rs.bulkPayments(pay))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		rs.writeError(w, http.StatusNotFound, "not found")
 	})
@@ -63,6 +77,58 @@ func (rs responder) health(db Pinger) http.HandlerFunc {
 		}
 		rs.writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
+}
+
+func (rs responder) bulkPayments(pay Payer) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			rs.writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
+		if err != nil {
+			var tooBig *http.MaxBytesError
+			if errors.As(err, &tooBig) {
+				rs.writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+				return
+			}
+			rs.log.Warn("bulk_payments: read body", "err", err)
+			rs.writeError(w, http.StatusBadRequest, "could not read request body")
+			return
+		}
+		req, err := payreq.Parse(body)
+		if err == nil {
+			err = pay.Execute(r.Context(), req)
+		}
+		if err != nil {
+			status, msg := rs.mapError(err)
+			rs.writeError(w, status, msg)
+			return
+		}
+		rs.writeJSON(w, http.StatusCreated, map[string]string{"status": "created"})
+	}
+}
+
+// mapError is the one place where domain errors become status codes and
+// client messages. Anything it does not know is logged and answered with a
+// generic 500 (H-6).
+func (rs responder) mapError(err error) (int, string) {
+	var unknown *bulkpay.UnknownFirmError
+	switch {
+	case errors.Is(err, payreq.ErrMalformed):
+		return http.StatusBadRequest, err.Error()
+	case errors.Is(err, payreq.ErrUnprocessable):
+		return http.StatusUnprocessableEntity, "a firm cannot pay itself"
+	case errors.As(err, &unknown):
+		return http.StatusUnprocessableEntity, unknown.Error()
+	case errors.Is(err, bulkpay.ErrInsufficientFunds):
+		return http.StatusUnprocessableEntity, "insufficient funds"
+	case errors.Is(err, bulkpay.ErrBalanceOverflow):
+		return http.StatusUnprocessableEntity, "payee balance would exceed the allowed maximum"
+	}
+	rs.log.Error("bulk_payments: failed", "err", err)
+	return http.StatusInternalServerError, "internal error"
 }
 
 func (rs responder) writeError(w http.ResponseWriter, status int, msg string) {
